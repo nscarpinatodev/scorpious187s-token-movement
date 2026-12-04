@@ -7,6 +7,7 @@ Makes moving a token feel like moving a miniature, on any game system, for Found
 - **Hooves and wings.** A horse gallops: hoofbeats in place of footsteps, for anything named as a hoofed animal. A dragon, a griffon or a bird is heard beating its wings, but only while its movement action is Fly. On the ground it walks like anything else.
 - **Reachable spaces.** While you drag a token, the spaces it can get to light up as tiles with a soft glowing edge, in bands: its move, then a dash (or a second and third Stride in Pathfinder and Starfinder 2e). The route you are dragging is a lit strip with a ring on every step, and it stays under the token as it walks, dimming behind it.
 - **A way round.** When the straight route is blocked, the cheapest route round is planned for you.
+- **With a grid or without.** On a scene with no grid the range is drawn as areas, and a route bends round the ends of the walls in its way.
 - **System-agnostic.** Speeds are read from a data path on the actor. Presets cover common systems; one setting covers the rest.
 - **Your camera stays yours.** Nobody's movement moves anybody else's view. The one exception is a GM-only key the GM holds on purpose.
 - **Teleport, for the GM.** One key puts the selected tokens down where the pointer is: no drag, no route, no walls in the way. A group keeps its formation.
@@ -114,6 +115,27 @@ The search can be switched off per user with **Find a way round**, which you wil
 
 On video: [dragging behind a wall and walking the route](docs/media/pathfinding.mp4). And [a three-action move in Pathfinder 2e](docs/media/pf2e-three-actions.mp4): 90 ft, three Strides, round a wall. The wall line is drawn onto the video; walls are not visible on the token layer in play.
 
+## Without a grid
+
+On a scene with no grid there are no spaces to count. Movement is measured in a straight line, and the range is drawn as areas, one for each band, in the same colours and in whichever look you use.
+
+![A scene with no grid: the move and the dash as areas, a wall casting a shadow in them, a closed room cut out, and a route dragged round the end of the wall](docs/screenshots/17-gridless-range.jpg)
+
+- **Walls cast shadows.** The range goes round the ends of walls. A place behind one is coloured by what it costs to walk round to it, and a place with no way in is left out.
+- **Routes bend round wall ends.** Drag to somewhere the straight line cannot reach and the route turns just off the end of each wall in the way. It is the shortest way there is, and it costs what the range shows for that place.
+- **Doors count.** A shut door is a wall; an open one lets the range and the route through.
+- **Everything else carries over:** movement already used this turn, waypoints, Range while dragging, the pinned range, both looks, the hop and its sounds, and teleport.
+- **A player under token vision** is shown the range only where they can see at that moment, so its outline never draws them a wall they have not found.
+
+![The same drag with the range following the pointer: what is left of the dash round the pointer, the rest dimmed](docs/screenshots/18-gridless-follow.jpg)
+
+Not yet, on a scene with no grid:
+
+- **Difficult terrain is not counted in the range.** The cost on the ruler is core's and is still right.
+- **The route and the walking trail are core's ruler line**, not the lit strip with a ring on every step.
+- **A token is its middle**, as it is to core when it tests a move against walls. A Large creature is shown going through any gap its middle fits through.
+- **The area is shaped by walls only.** Whatever else a game system counts as blocking is still honoured by the route, since the token is asked about every leg of it.
+
 ## Whose camera moves
 
 A player moving a token never pans, zooms or otherwise pulls anyone else's view. There is no setting for it.
@@ -148,7 +170,7 @@ The pointer has to be over the map. Over a sidebar or a window the key says so a
 
 - **Dragging the rider who steers is dragging the mount.** Token Mounting hands the drag to the mount, so the range, the route and the cost you see are the mount's own: its speed, what it has left this turn, a route planned for a token of its size.
 - **A passenger gets no range.** They go nowhere until they dismount, so their drag is left to Foundry's own ruler.
-- **Riders rise and fall with the mount.** When the mount hops, whoever is on it goes up with it. Only the mount makes footsteps.
+- **Riders rise and fall with the mount.** When the mount hops, whoever is on it goes up with it. Only the mount makes footsteps, and they are the mount's: hoofbeats under a rider on a horse, power armor under someone in a suit of it.
 - **Being carried leaves no trail.** A rider's trail shows only what it walked itself.
 
 With Token Mounting 0.5.0, which drags the rider as its own token, the range shown is still the mount's, but the route is planned for the rider's space.
@@ -184,8 +206,11 @@ The range overlay needs to know how fast a token is. Out of the box:
 | Starfinder 1e (`sfrpg`) | `system.attributes.speed.{action}.value` | move, dash |
 | Level Up A5E (`a5e`) | `system.attributes.movement.{action}.distance` | move, dash |
 | Savage Worlds (`swade`) | `system.pace` (in grid spaces) | move, dash |
+| Fallout 2d20 (`fallout`) | nothing: one zone of 10 scene units for everyone | move (one zone), sprint (two) |
 
 `{action}` is the token's current movement action (walk, fly, swim…). If the token has no speed for that action, its walking speed is used. The dnd5e, pf2e, sf2e and D35E paths were checked against the installed systems; the others follow each system's published data model.
+
+Fallout moves by zones, and nobody has a speed: a move takes anyone one zone and a sprint two. A zone is 10 of the scene's distance units, so its size on the map is whatever the scene's grid settings make it, with a grid or without. If your zones are another size, put it in **Fallback speed**. The system also works out an unofficial speed for gridded play, Agility plus Athletics in spaces; to use that, set **Speed data path** to `system.unofficalSpeed` (the spelling is the system's) and **Speed is measured in** to spaces.
 
 For any other system, set **Speed data path** in the module settings, and **Speed is measured in** if the system counts in squares rather than feet or metres. **Fallback speed** covers tokens with no actor.
 
@@ -224,13 +249,26 @@ In combat, the range shrinks by what the token has already moved this turn, usin
 
 Per user: find a way round (pathfinding) on or off, animation style (hop, glide, or Foundry default), lift height and zoom, step sounds on or off, their volume (they play on Foundry's Interface audio channel), which footsteps you hear (matched to each token, one armor class for everyone, or the original tap) and whether big creatures sound big, whether to show reachable spaces, range style (tiles or flat), range while dragging (suit the game system, follow the pointer, or stay where the token was picked up), animate the range, light up the route, colour scheme, band colours and opacity.
 
-Per world: walk speed (how fast tokens travel, in spaces per second; Foundry's own is 6), custom step sound, speed data path and unit, fallback speed, range bands (for example `1, 2, 3`), subtract movement already used, only show in combat, and the largest range to draw.
+Per world: walk speed (how fast tokens travel, in spaces per second; Foundry's own is 6), power armor walk speed, custom step sound, your own recordings for power armor steps, speed data path and unit, fallback speed, range bands (for example `1, 2, 3`), subtract movement already used, only show in combat, and the largest range to draw.
 
 ![Settings: walk speed, step sounds and their volume](docs/screenshots/04-settings-animation.jpg)
 
 Per token: Step sound and Flight sound, on the Identity tab of Token Configuration. Step sound says what that token's steps sound like when the actor has no armor to read, which is most monsters and NPCs, or that it walks on hooves when its name does not say so. Flight sound gives a token wingbeats or takes them away. Eight steps of each set, unarmored through heavy: [armor-steps.mp3](docs/media/armor-steps.mp3). And how size changes them, six steps each at ordinary size, Large, Huge and Gargantuan, first unarmored and then in heavy armor: [size-steps.mp3](docs/media/size-steps.mp3). Both on video, with tokens walking in Foundry: [step-sounds.mp4](docs/media/step-sounds.mp4).
 
 ![Token Configuration: Step sound and Flight sound](docs/screenshots/14-token-step-sound.jpg)
+
+### Power armor
+
+A suit of power armor has steps of its own, the clank and whirr of a walking machine, and it walks slower than everything else: 4 spaces a second where the walk speed is 6. A stride at a time, not a sound on every space. The recordings are robot steps by Lee Barkovich, used under CC-BY 3.0 and credited in `assets/sounds/CREDITS.md`.
+
+- **A token named as power armor** has them: power armor (or armour), powered armor, power suit, power frame, exosuit, and Fallout's T-45, T-51, T-60, T-65, X-01 and X-02. That covers a suit standing as a token of its own for someone to climb into.
+- **A character mounted on a Power Armor token** is heard as the suit. With Token Mounting, someone riding moves by what they ride, so it is the suit that walks and the suit that is heard.
+- **In Fallout 2d20, a character wearing power armor** has them too: any equipped apparel of the power armor type, or a frame.
+- **Anything else** can be given them in Token Configuration, where Step sound has a Power armor choice.
+- **Its pace** is the world setting **Power armor walk speed**, in spaces a second. It is how fast the token crosses the map, not how far it can go; it is never faster than the walk speed, and 0 switches it off. A rider is carried at the pace of what carries it, so someone mounted on a suit moves at the suit's pace.
+- **Your own recordings.** A world can use its own files for power armor steps: put them in a folder in your Foundry data and name it in **Power armor steps: your own recordings**. Every audio file in the folder is played in turn, a stride at a time, in place of the built-in steps. The files stay yours; they are not part of the module, so this is where recordings you may use at your own table but not pass on belong.
+
+The recordings are of something Large, like the hooves, so "big creatures sound big" starts lowering them at Huge.
 
 ### Hooves and wings
 
@@ -269,7 +307,7 @@ const api = game.modules.get('scorpious187s-token-movement').api;
 api.getSpeed(token, 'walk');          // scene units, 0 if unknown
 api.getMovementRanges(token, 'walk'); // [{distance, color, alpha}]
 api.getArmorClass(token);             // 'unarmored' | 'light' | 'medium' | 'heavy'
-api.getStepClass(token);              // the same, or 'hooves'
+api.getStepClass(token);              // the same, or 'hooves' or 'power' (power armor)
 api.hasWings(token);                  // whether it is heard flapping when it flies
 api.getMovementSound(token, 'fly');   // {kind, sources, every, size} for an action, or null for silence
 api.getStepSounds(token);             // the files this token's steps on foot are drawn from
@@ -285,8 +323,8 @@ Flying, swimming, burrowing and driving glide rather than hop and make no footst
 
 ## Not yet
 
-- Gridless scenes get the animation but no range overlay.
-- Armor is read from the actor only in D&D 5e, Pathfinder 2e and Starfinder 2e. In other systems, and for creatures with no armor item, a token is unarmored until you set its step sound in Token Configuration.
+- On a scene with no grid, difficult terrain is not counted in the range, and routes and trails are drawn by core's ruler (see Without a grid).
+- Armor is read from the actor only in D&D 5e, Pathfinder 2e, Starfinder 2e and Fallout 2d20. In other systems, and for creatures with no armor item, a token is unarmored until you set its step sound in Token Configuration.
 - Pathfinding is planned on the flat: a leg that changes elevation is left as core's straight line.- Other players do not see your overlay, only core's ruler.
 - A route another player is still planning is drawn by core's ruler in every style. Once their token walks, its trail is drawn here like any other.
 - No drop shadow under a lifted token.

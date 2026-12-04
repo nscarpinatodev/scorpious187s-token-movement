@@ -33,6 +33,10 @@
  * milliseconds, less once the first one of a drag has been paid for, so it is
  * simply done on the spot. Only a search too long for one frame is finished
  * over the following frames.
+ *
+ * A scene with no grid has no spaces to route through. There a route that is
+ * stopped short is taken round the ends of the walls in the way (see
+ * gridless.js), and the answer is the same: extra waypoints.
  */
 
 import { SETTINGS } from './constants.js';
@@ -41,6 +45,8 @@ import { log } from './logger.js';
 import { makeNavigator } from './navigation.js';
 import { findRoute, priceCells, turningPoints } from './reachability.js';
 import { diagonalsThisTurn } from './speed.js';
+import { route as openRoute } from './gridless.js';
+import { makeGround } from './gridless-canvas.js';
 
 /** Longest a search may run before it is put off to later frames, in ms. */
 const SYNC_BUDGET_MS = 30;
@@ -276,6 +282,121 @@ function* plan(token, full, options, findBelow, search) {
   return findBelow(expanded, quick)?.result ?? null;
 }
 
+/* -------------------------------------------- */
+/*  With no grid                                */
+/* -------------------------------------------- */
+
+/**
+ * What a token says about the ground round one starting place, kept for the
+ * length of a drag like a navigator and for the same reason: the search is
+ * repeated for every move of the pointer, and most of it is asking whether
+ * one corner can be got to from another.
+ */
+function groundFor(token, from, action, options) {
+  const key = [
+    'ground', token.document.uuid, Math.round(from.x), Math.round(from.y), action, revision,
+    JSON.stringify(options.constrainOptions ?? null),
+  ].join('|');
+  const now = performance.now();
+  let entry = kept.get(key);
+  if (!entry || (now - entry.used >= NAVIGATOR_TTL_MS)) {
+    for (const [other, { used }] of kept) if (now - used >= NAVIGATOR_TTL_MS) kept.delete(other);
+    kept.delete(key);
+    if (kept.size >= NAVIGATORS_KEPT) kept.delete(kept.keys().next().value);
+    const ground = makeGround(token, { action, from, constrainOptions: options.constrainOptions });
+    entry = { ground, corners: null };
+    kept.set(key, entry);
+  }
+  entry.used = now;
+  return entry;
+}
+
+/**
+ * Plan one leg on a scene with no grid: the corners to turn at to get round
+ * what stops the straight line, or null if there is no way round.
+ */
+function planOpenLeg(token, from, to, options) {
+  if (!plannable(from, to)) return null;
+  const entry = groundFor(token, from, to.action, options);
+  const { ground } = entry;
+  const start = ground.centre;
+  const goal = { x: start.x + (Math.round(to.x) - Math.round(from.x)), y: start.y + (Math.round(to.y) - Math.round(from.y)) };
+
+  // As far as a route on a grid may go: enough to get round most things,
+  // short enough that a route which does not exist is given up on quickly.
+  const limit = (setting(SETTINGS.maxSpaces) ?? 30) * canvas.grid.size * 2;
+  if (Math.hypot(goal.x - start.x, goal.y - start.y) > limit) return null;
+  entry.corners ??= ground.corners(limit);
+  // A corner so far off that the way out to it and back is too long is no use.
+  const corners = entry.corners.filter((corner) => Math.hypot(corner.x - start.x, corner.y - start.y)
+    + Math.hypot(goal.x - corner.x, goal.y - corner.y) <= limit);
+
+  // Answered now or not at all. What the token has said about the corners is
+  // kept, so a search that runs out of time gets further at the next move of
+  // the pointer.
+  const started = performance.now();
+  const search = openRoute({ start, goal, corners, sees: ground.sees, limit });
+  let step;
+  do step = search.next();
+  while (!step.done && (performance.now() - started < SYNC_BUDGET_MS));
+  if (!step.done || !step.value) return null;
+
+  return step.value.corners.map((corner) => ({
+    ...to,
+    ...ground.positionOf(corner),
+    snapped: false,
+    explicit: false,
+    checkpoint: false,
+    intermediate: false,
+  }));
+}
+
+/**
+ * `routeAround` for a scene with no grid. There is nothing to mark on a route
+ * that arrives, since a straight leg is walked as it is drawn; only a route
+ * that is stopped short is looked at again.
+ */
+function routeOpenGround(token, waypoints, options, direct, findBelow) {
+  if (!Array.isArray(waypoints) || (waypoints.length < 2)) return direct;
+  if (!direct || (direct.result === undefined)) return direct;
+  if (!setting(SETTINGS.pathfinding) || options.constrainOptions?.ignoreWalls) return direct;
+
+  const given = complete(token, waypoints);
+  const destination = given.at(-1);
+  const end = direct.result.at(-1);
+  if (end && sameSpot(end, destination)) return direct;
+
+  const started = performance.now();
+  const quick = { ...options, delay: 0 };
+  const expanded = [given[0]];
+  let changed = false;
+  for (let n = 1; n < given.length; n++) {
+    const from = given[n - 1];
+    const to = given[n];
+    const legEnd = findBelow([from, to], quick)?.result?.at(-1);
+    if (!(legEnd && sameSpot(legEnd, to))) {
+      const corners = planOpenLeg(token, from, to, options);
+      if (!corners) {
+        // No way round this leg. Hand the rest over as it was.
+        expanded.push(...given.slice(n));
+        break;
+      }
+      if (corners.length) {
+        expanded.push(...corners);
+        changed = true;
+      }
+    }
+    expanded.push(to);
+  }
+  if (!changed) return direct;
+
+  const path = findBelow(expanded, quick)?.result;
+  log.debug(`pathfinding (no grid): ${path ? 'route planned' : 'no way round'} in `
+    + `${(performance.now() - started).toFixed(1)} ms`);
+  if (!path) return direct;
+  return { result: path, promise: Promise.resolve(path), cancel: () => {} };
+}
+
 /**
  * Decide what `Token#findMovementPath` should return.
  * @param {Token} token
@@ -287,7 +408,8 @@ function* plan(token, full, options, findBelow, search) {
  * @returns {object} A TokenFindMovementPathJob
  */
 export function routeAround(token, waypoints, options, direct, findBelow) {
-  if (!canvas.ready || canvas.grid.isGridless) return direct;
+  if (!canvas.ready) return direct;
+  if (canvas.grid.isGridless) return routeOpenGround(token, waypoints, options, direct, findBelow);
   if (!Array.isArray(waypoints) || (waypoints.length < 2)) return direct;
 
   // An unfinished job means a pathfinder further down is already at work.

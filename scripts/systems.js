@@ -14,19 +14,47 @@
  * three-action systems, where a band is an action, what matters as a token
  * is dragged is how many actions are left from where it has got to.
  *
+ * `fallback` is a speed, in scene distance units, for every token whose speed
+ * the paths do not find: the whole answer in a system that has no speeds,
+ * where everyone moves the same distance. The world's Fallback speed
+ * setting, when it is set, is used in its place.
+ *
  * Values may be a number, a numeric string, or an object carrying the number
  * in `value` or `total` — see `readNumber`.
  *
  * `armor` reads what the actor is wearing, for the step sounds: it returns
  * the system's own word for the armor (see `armorCategory`) or nothing.
  *
- * Verified against installed systems: dnd5e 6.1, pf2e 8.7, sf2e 1.7, D35E 3.1.
+ * Verified against installed systems: dnd5e 6.1, pf2e 8.7, sf2e 1.7, D35E 3.1,
+ * and fallout 11.17 by reading its source (it was not run).
  * The rest are best-effort from each system's published data model; a path
  * that does not resolve simply falls through to the fallback speed.
  */
 
 /** pf2e and sf2e: the equipped armor item says which category it is in. */
 const wornArmorCategory = (actor) => actor?.wornArmor?.category ?? actor?.wornArmor?.system?.category;
+
+/**
+ * fallout: what is worn is a set of apparel items, each of a type. Power
+ * armor is power armor (and the heaviest armor there is, for anything that
+ * only asks the weight); a robot's plating is plate; any other piece of
+ * armor is the middle weight; clothing, outfits and headgear are cloth.
+ */
+function falloutArmor(actor) {
+  let worn;
+  for (const item of actor?.items ?? []) {
+    const system = item?.system;
+    if (!system?.equipped) continue;
+    if (item.type === 'apparel') {
+      if ((system.apparelType === 'powerArmor') || system.powerArmor?.isFrame) return 'heavy power armor';
+      if (system.apparelType === 'armor') worn = 'medium';
+    } else if (item.type === 'robot_armor') {
+      if (system.apparelType === 'plating') return 'heavy';
+      worn ??= 'medium';
+    }
+  }
+  return worn;
+}
 
 export const SYSTEM_PRESETS = Object.freeze({
   dnd5e: {
@@ -61,6 +89,18 @@ export const SYSTEM_PRESETS = Object.freeze({
     colors: [0x4cd964, 0xffd23f, 0xff5a4f],
     follow: true,
     armor: wornArmorCategory,
+  },
+  // Fallout moves by zones, and nobody has a speed: a move takes anyone one
+  // zone and a sprint two. A zone is 10 of the scene's distance units, so how
+  // big that is on the map is the scene's own business. (The system also
+  // works out an "unofficial speed" for gridded play, Agility plus Athletics
+  // in spaces, at `system.unofficalSpeed`; a world that plays that way can
+  // name it as its speed data path.)
+  fallout: {
+    paths: [],
+    unit: 'distance',
+    fallback: 10,
+    armor: falloutArmor,
   },
   pf1: {
     paths: ['system.attributes.speed.{action}.total'],
@@ -101,6 +141,17 @@ export function armorCategory(value) {
   if (text.includes('unarmo')) return 'unarmored';
   for (const weight of ['heavy', 'medium', 'light']) if (text.includes(weight)) return weight;
   return null;
+}
+
+/**
+ * What a system's word for what is worn makes a step sound like: power armor
+ * where the word says so, and otherwise the weight of the armor.
+ * @param {unknown} value
+ * @returns {'unarmored'|'light'|'medium'|'heavy'|'power'|null}
+ */
+export function stepCategory(value) {
+  if ((typeof value === 'string') && /power/i.test(value)) return 'power';
+  return armorCategory(value);
 }
 
 /** Bands drawn when neither the world setting nor the system preset says. */

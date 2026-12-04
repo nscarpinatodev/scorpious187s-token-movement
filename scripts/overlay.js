@@ -10,6 +10,10 @@
  * anything a module layers on top are all honoured without this module
  * knowing about any of them.
  *
+ * A scene with no grid has no spaces to search or to paint. There the range
+ * is worked out from the ends of the walls (gridless.js) and painted as
+ * filled areas; everything else in this file is the same for both.
+ *
  * During a drag the overlay can answer either of two questions, and which
  * one is the user's choice (see rangeFollowsDrag in speed.js).
  *
@@ -41,6 +45,8 @@ import { bandAt } from './shapes.js';
 import { makeNavigator } from './navigation.js';
 import { paintRange, clearRange, forgetRange, overlayStyle, routesStyled } from './overlay-render.js';
 import { moverOf } from './mounts.js';
+import { reach } from './gridless.js';
+import { makeGround, regionsWithin, without, shared, shapesOf, inSight } from './gridless-canvas.js';
 
 /** Longest the search may hold a single frame, in ms. */
 const FRAME_BUDGET_MS = 9;
@@ -201,8 +207,55 @@ function readRoute(token, footprint) {
 }
 
 /**
- * Gather everything the search needs for one token, or null if there is
- * nothing to draw (gridless scene, unknown speed, teleporting…).
+ * The bands to show for one token, and the movement action they are for; null
+ * if there is nothing to draw (unknown speed, teleporting…).
+ * @param {Token} token
+ * @param {LivePlan|null} [live]  Take off what a planned route has used so far
+ * @returns {{action: string, ranges: object[], accent: number}|null}
+ */
+function bandsFor(token, live = null) {
+  const action = live?.action ?? token._getDragMovementAction?.() ?? token.document.movementAction;
+  const actionConfig = CONFIG.Token.movement.actions[action];
+  if (!actionConfig || actionConfig.teleport || (actionConfig.measure === false)) return null;
+
+  let ranges = getMovementRanges(token, action);
+  if (!ranges.length) return null;
+  const accent = ranges[0].color;
+
+  // Clip absurd speeds so a drag can never stall on the search.
+  const cap = (setting(SETTINGS.maxSpaces) ?? 30) * canvas.grid.distance;
+  if (ranges.at(-1).distance > cap) {
+    log.debug(`range ${ranges.at(-1).distance} clipped to ${cap}`);
+    ranges = ranges.map((range) => ({ ...range, distance: Math.min(range.distance, cap) }));
+  }
+
+  // What the route has used so far is no longer available. Each band keeps
+  // its own colour as it shrinks; a band that is used up drops out.
+  if (live) {
+    ranges = ranges
+      .map((range) => ({ ...range, distance: range.distance - live.spent }))
+      .filter((range) => range.distance > 0);
+  }
+  return { action, ranges, accent };
+}
+
+/**
+ * The same for a scene with no grid: the bands, and the token's answers
+ * about the ground it stands on.
+ * @param {Token} token
+ * @param {LivePlan|null} [live]
+ */
+function buildAreaPlan(token, live = null) {
+  if (!canvas.ready || !canvas.grid.isGridless) return null;
+  const bands = bandsFor(token, live);
+  if (!bands) return null;
+  const ground = makeGround(token, { action: bands.action, from: live?.from ?? null });
+  return { ...bands, ground, distances: bands.ranges.map((range) => range.distance * ground.perUnit) };
+}
+
+/**
+ * Gather everything the search needs for one token on a grid, or null if
+ * there is nothing to draw (unknown speed, teleporting…).
  * @param {Token} token
  * @param {LivePlan|null} [live]  Start from where a planned route has got to
  *   (see LivePlan) instead of from where the token stands.
@@ -212,29 +265,10 @@ function buildPlan(token, live = null) {
   const grid = canvas.grid;
   if (grid.isGridless) return null;
 
+  const bands = bandsFor(token, live);
+  if (!bands) return null;
+  const { action, ranges, accent } = bands;
   const document = token.document;
-  const action = live?.action ?? token._getDragMovementAction?.() ?? document.movementAction;
-  const actionConfig = CONFIG.Token.movement.actions[action];
-  if (!actionConfig || actionConfig.teleport || (actionConfig.measure === false)) return null;
-
-  let ranges = getMovementRanges(token, action);
-  if (!ranges.length) return null;
-  const accent = ranges[0].color;
-
-  // Clip absurd speeds so a drag can never stall on the search.
-  const cap = (setting(SETTINGS.maxSpaces) ?? 30) * grid.distance;
-  if (ranges.at(-1).distance > cap) {
-    log.debug(`range ${ranges.at(-1).distance} clipped to ${cap}`);
-    ranges = ranges.map((range) => ({ ...range, distance: Math.min(range.distance, cap) }));
-  }
-
-  // What the fixed part of the route has used is no longer available. Each band
-  // keeps its own colour as it shrinks; a band that is used up drops out.
-  if (live) {
-    ranges = ranges
-      .map((range) => ({ ...range, distance: range.distance - live.spent }))
-      .filter((range) => range.distance > 0);
-  }
   const maxCost = ranges.at(-1)?.distance ?? 0;
 
   // Laid out from where the token stands, or from the last waypoint dropped.
@@ -463,7 +497,9 @@ class RangeOverlay {
    * @returns {{style: string, bands: object[], spaces: Record<string, number>, spent: string[],
    *   route: {spaces: number, blocked: number, steps: number}|null}|null}
    *   `spaces` maps "x,y" (the top-left corner of a grid space, in pixels) to
-   *   the index of the band it is in.
+   *   the index of the band it is in. On a scene with no grid `gridless` is
+   *   true, `spaces` is empty, and `areas` holds for each band the shapes of
+   *   everything within it, with `dimmed` for what a route has put out of reach.
    */
   snapshot() {
     return this.#painted;
@@ -527,12 +563,137 @@ class RangeOverlay {
   }
 
   /**
+   * Work out what can be reached on a scene with no grid, over as many
+   * frames as it takes.
+   * @returns {Promise<{regions: object[][][], places: number}|null>} For each
+   *   band the shapes of everything within it; null if it was superseded.
+   */
+  async #searchArea(plan, generation) {
+    const { ground, distances } = plan;
+    const limit = distances.at(-1) ?? 0;
+    if (!(limit > 0)) return { regions: [], places: 0 };
+
+    let slice = performance.now();
+    const carryOn = async () => {
+      if (performance.now() - slice < FRAME_BUDGET_MS) return true;
+      await nextFrame();
+      slice = performance.now();
+      return (generation === this.#generation) && canvas.ready;
+    };
+
+    // The corners that can be got to, then what is in view from each.
+    const search = reach({ start: ground.centre, limit, corners: ground.corners(limit), sees: ground.sees });
+    let step = search.next();
+    while (!step.done) {
+      if (!(await carryOn())) return null;
+      step = search.next();
+    }
+    const places = [];
+    for (const place of step.value) {
+      if (!(await carryOn())) return null;
+      places.push({ x: place.x, y: place.y, cost: place.cost, view: ground.view(place, limit - place.cost) });
+    }
+
+    let regions = regionsWithin(places, distances);
+    const sight = inSight();
+    if (sight) regions = regions.map((region) => shared(region, sight));
+    return { regions, places: places.length };
+  }
+
+  /**
+   * @param {object|null} plan     From buildAreaPlan
+   * @param {{regions: object[][][], places: number}} area
+   * @param {{regions: object[][][]}|null} before  What could be reached when the drag began
+   */
+  #paintArea(plan, area, before) {
+    const ranges = plan?.ranges ?? [];
+    const accent = plan?.accent ?? bandColors()[0];
+    const regions = area?.regions ?? [];
+    const whole = regions.at(-1) ?? [];
+
+    // What each band adds to the one inside it.
+    const rings = [];
+    regions.forEach((region, band) => {
+      const shapes = shapesOf(band ? without(region, regions[band - 1]) : region);
+      if (shapes.length) rings.push({ band, shapes });
+    });
+    // A line where one band gives way to the next; the outside has its own edge.
+    const outermost = rings.at(-1)?.band;
+    const within = rings
+      .filter((ring) => ring.band !== outermost)
+      .map((ring) => ({ band: ring.band, shapes: shapesOf(regions[ring.band]) }));
+    const lost = before ? shapesOf(without(before.regions.at(-1) ?? [], whole)) : [];
+
+    paintRange({ ranges, accent, route: null, area: { rings, within, whole: shapesOf(whole), spent: lost } });
+    this.#painted = {
+      style: overlayStyle(),
+      gridless: true,
+      bands: ranges.map((range) => ({ distance: range.distance, color: range.color })),
+      spaces: {},
+      spent: [],
+      // Everything within each band, as outlines with their holes.
+      areas: regions.map((region, band) => ({
+        distance: ranges[band]?.distance, color: ranges[band]?.color, shapes: shapesOf(region),
+      })),
+      dimmed: lost,
+      places: area?.places ?? 0,
+      route: null,
+    };
+  }
+
+  /** The range on a scene with no grid. The same steps as on a grid, with areas for spaces. */
+  async #showArea(token, live, generation) {
+    const started = performance.now();
+    const dragging = this.#dragged === token;
+    let before = dragging ? this.#baseline : null;
+
+    if (!live || (dragging && !before)) {
+      const plan = buildAreaPlan(token);
+      if (!plan) {
+        this.clear();
+        return;
+      }
+      const key = ['area', plan.action, ...plan.ranges.map((range) => `${range.distance}:${range.color}`)].join('|');
+      if (!live && before && (key === this.#baselineKey)) {
+        this.#paintArea(plan, before, null);
+        return;
+      }
+      const area = await this.#searchArea(plan, generation);
+      if (!area || !canvas.ready) return;
+      if (dragging) {
+        this.#baseline = before = area;
+        this.#baselineKey = key;
+      }
+      if (!live) {
+        this.#paintArea(plan, area, null);
+        log.debug(`range: ${area.places} places in ${(performance.now() - started).toFixed(1)} ms`);
+        return;
+      }
+    }
+
+    const plan = buildAreaPlan(token, live);
+    if (!plan) {
+      this.clear();
+      return;
+    }
+    const area = await this.#searchArea(plan, generation);
+    if (!area || !canvas.ready) return;
+    this.#paintArea(plan, area, before);
+    log.debug(`range after route (${live.spent} used): ${area.places} places in `
+      + `${(performance.now() - started).toFixed(1)} ms`);
+  }
+
+  /**
    * @param {Token} token
    * @param {LivePlan|null} [live]  The drag's planned route, if it has one
    */
   async #show(token, live = null) {
     const generation = ++this.#generation;
     try {
+      if (canvas.ready && canvas.grid.isGridless) {
+        await this.#showArea(token, live, generation);
+        return;
+      }
       const started = performance.now();
       const dragging = this.#dragged === token;
       const route = dragging ? this.#route(token) : null;

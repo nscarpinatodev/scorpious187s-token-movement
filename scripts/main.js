@@ -10,7 +10,7 @@ import { installRulerMixin } from './ruler-mixin.js';
 import { rangeOverlay } from './overlay.js';
 import { refreshTrails, forgetTrails, trailSnapshot } from './trail.js';
 import { getMovementRanges, getSpeed } from './speed.js';
-import { preloadStepSounds, stepSources, stepWeight, movementSound } from './sounds.js';
+import { preloadStepSounds, stepSources, stepWeight, movementSound, refreshPowerSounds } from './sounds.js';
 import { armorClassOf, stepClassOf } from './armor.js';
 import { hasWings } from './creatures.js';
 import { registerTokenConfig } from './token-config.js';
@@ -43,7 +43,11 @@ Hooks.once('init', () => {
   registerFollow();
   registerTeleport();
   registerTokenConfig();
-  onSoundSettingChange(() => { if (game.ready) preloadStepSounds(); });
+  onSoundSettingChange(() => {
+    if (!game.ready) return;
+    guarded('power armor sounds', () => { refreshPowerSounds().catch((err) => log.warn('power armor sounds', err)); });
+    preloadStepSounds();
+  });
 
   game.modules.get(MODULE_ID).api = Object.freeze({
     hooks: HOOKS,
@@ -52,7 +56,7 @@ Hooks.once('init', () => {
     getMovementRanges,
     /** What a token wears: 'unarmored', 'light', 'medium' or 'heavy'. */
     getArmorClass: (token) => armorClassOf(token),
-    /** What a token's steps sound like: an armor class, or 'hooves'. */
+    /** What a token's steps sound like: an armor class, 'hooves', or 'power' for power armor. */
     getStepClass: (token) => stepClassOf(token),
     /** Whether a token is heard flapping when it flies. */
     hasWings: (token) => hasWings(token),
@@ -96,6 +100,7 @@ Hooks.once('setup', () => {
 });
 
 Hooks.once('ready', () => {
+  guarded('power armor sounds', () => { refreshPowerSounds().catch((err) => log.warn('power armor sounds', err)); });
   preloadStepSounds();
 
   if (game.user.isGM && !SYSTEM_PRESETS[game.system.id]

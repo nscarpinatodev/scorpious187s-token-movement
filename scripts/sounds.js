@@ -1,12 +1,12 @@
 import {
-  SETTINGS, STEP_SOUND_SETS, STEP_SOUND_AUTO, FLIGHT_SOUND_SETS, SOUND_RHYTHMS,
-  GLIDING_ACTIONS, FLYING_ACTIONS,
+  MODULE_ID, SETTINGS, STEP_SOUND_SETS, STEP_SOUND_AUTO, FLIGHT_SOUND_SETS, SOUND_RHYTHMS,
+  GLIDING_ACTIONS, FLYING_ACTIONS, POWER_SOUND_LIST,
 } from './constants.js';
 import { setting } from './settings.js';
 import { stepClassOf, DEFAULT_ARMOR } from './armor.js';
 import { hasWings } from './creatures.js';
 import { sizeClassOf, sizeBeyond, busFor, SIZE_EFFECTS } from './weight.js';
-import { guarded } from './logger.js';
+import { guarded, log } from './logger.js';
 
 /** Minimum gap between two step sounds, in ms. */
 const MIN_GAP_MS = 40;
@@ -20,6 +20,75 @@ function customSound() {
 function chosenSet() {
   const choice = setting(SETTINGS.stepSoundSet);
   return choice in STEP_SOUND_SETS ? choice : STEP_SOUND_AUTO;
+}
+
+/* -------------------------------------------- */
+/*  A world's own power armor steps             */
+/* -------------------------------------------- */
+
+const AUDIO_FILE = /\.(?:ogg|oga|opus|wav|mp3|flac|m4a|webm)$/i;
+
+/** A stride of a world's own recordings is never shorter or longer than this, in ms. */
+const OWN_STRIDE = Object.freeze({ least: 300, most: 1500 });
+
+/**
+ * The world's own power armor steps, if its GM has named a folder of them
+ * and it has been looked into: the files, and how long a stride of them is.
+ * @returns {{sources: string[], every: number}|null}
+ */
+function ownPowerSteps() {
+  const folder = (setting(SETTINGS.powerSounds) ?? '').trim();
+  const list = setting(POWER_SOUND_LIST);
+  if (!folder || (list?.folder !== folder) || !list.sources?.length) return null;
+  return list;
+}
+
+/**
+ * How long a stride of some recordings is, in ms, going by the shortest of
+ * them: long enough that one has mostly been heard before the next starts.
+ * @param {number[]} seconds  How long each recording is
+ */
+export function strideOf(seconds) {
+  const lengths = seconds.filter((length) => Number.isFinite(length) && (length > 0));
+  if (!lengths.length) return SOUND_RHYTHMS.power.every;
+  return Math.min(Math.max(Math.round(Math.min(...lengths) * 850), OWN_STRIDE.least), OWN_STRIDE.most);
+}
+
+/**
+ * Look into the folder the GM named for the world's own power armor steps,
+ * and keep what is found where every client can read it. Only the active
+ * GM's client does this: a player may not be allowed to look into folders.
+ * It is done again whenever the folder is named and each time the GM's
+ * client starts, so files added since are picked up.
+ */
+export async function refreshPowerSounds() {
+  if (!game.users.activeGM?.isSelf) return;
+  const folder = (setting(SETTINGS.powerSounds) ?? '').trim();
+  let next = { folder: '', sources: [], every: 0 };
+  if (folder) {
+    try {
+      const picker = foundry.applications.apps.FilePicker.implementation ?? foundry.applications.apps.FilePicker;
+      const listing = await picker.browse('data', folder);
+      const sources = (listing?.files ?? []).filter((file) => AUDIO_FILE.test(file)).sort();
+      const lengths = [];
+      for (const src of sources) {
+        const sound = await foundry.audio.AudioHelper.preloadSound(src).catch(() => null);
+        lengths.push(sound?.duration ?? NaN);
+      }
+      next = { folder, sources, every: strideOf(lengths) };
+      if (!sources.length) {
+        ui.notifications.warn(game.i18n.format('S187MOVE.Notify.PowerSoundsEmpty', { folder }));
+      }
+    } catch (err) {
+      log.warn(`could not read the power armor sounds in "${folder}"`, err);
+      ui.notifications.warn(game.i18n.format('S187MOVE.Notify.PowerSoundsEmpty', { folder }));
+      next = { folder, sources: [], every: 0 };
+    }
+  }
+  const current = setting(POWER_SOUND_LIST) ?? {};
+  const same = (current.folder === next.folder) && (current.every === next.every)
+    && (JSON.stringify(current.sources ?? []) === JSON.stringify(next.sources));
+  if (!same) await game.settings.set(MODULE_ID, POWER_SOUND_LIST, next);
 }
 
 /**
@@ -66,7 +135,14 @@ export function movementSound(token, action) {
   const choice = chosenSet();
   const wanted = choice === STEP_SOUND_AUTO ? stepClassOf(token) : choice;
   const kind = wanted in STEP_SOUND_SETS ? wanted : DEFAULT_ARMOR;
-  return { kind, sources: STEP_SOUND_SETS[kind], every: SOUND_RHYTHMS[kind]?.every ?? 0, size: weightFor(token, kind) };
+  // Power armor steps are the world's own recordings where it has some.
+  const own = kind === 'power' ? ownPowerSteps() : null;
+  return {
+    kind,
+    sources: own?.sources ?? STEP_SOUND_SETS[kind],
+    every: own?.every ?? SOUND_RHYTHMS[kind]?.every ?? 0,
+    size: weightFor(token, kind),
+  };
 }
 
 /**
@@ -154,8 +230,9 @@ export function preloadStepSounds() {
   if (custom) sources = [custom];
   else if (choice === STEP_SOUND_AUTO) sources = Object.keys(STEP_SOUND_SETS).filter((key) => key !== 'classic').flatMap((key) => STEP_SOUND_SETS[key]);
   else sources = STEP_SOUND_SETS[choice];
-  // Wings are heard whatever the steps are set to.
-  sources = [...sources, ...Object.values(FLIGHT_SOUND_SETS).flat()];
+  // Wings are heard whatever the steps are set to, and so are a world's own
+  // power armor steps wherever the built-in ones would be.
+  sources = [...sources, ...Object.values(FLIGHT_SOUND_SETS).flat(), ...(ownPowerSteps()?.sources ?? [])];
   for (const src of sources) {
     guarded('step sound preload', () => {
       foundry.audio.AudioHelper.preloadSound(src)?.catch?.(() => {});

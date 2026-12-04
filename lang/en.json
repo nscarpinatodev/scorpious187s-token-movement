@@ -42,9 +42,13 @@
         "Name": "Custom step sound",
         "Hint": "An audio file to play for every step instead of the built-in sounds. Leave blank for the built-in sounds."
       },
+      "powerSounds": {
+        "Name": "Power armor steps: your own recordings",
+        "Hint": "A folder of your own audio files to play as power armor steps in this world, in place of the built-in ones. Every audio file in it is used, in turn, a stride at a time; a stride is as long as the shortest of them. Leave blank for the built-in steps. The files stay where you keep them and are no part of this module."
+      },
       "rangeOverlay": {
         "Name": "Show reachable spaces",
-        "Hint": "While you drag a token, paint the spaces it can reach on the grid. Square and hex grids only."
+        "Hint": "While you drag a token, paint what it can reach: the spaces on a square or hex grid, the area on a scene with no grid."
       },
       "rangeColor": {
         "Name": "Movement colour",
@@ -70,7 +74,7 @@
       },
       "defaultSpeed": {
         "Name": "Fallback speed",
-        "Hint": "Speed in scene distance units for tokens whose speed cannot be found, including tokens with no actor. 0 draws no range for them."
+        "Hint": "Speed in scene distance units for tokens whose speed cannot be found, including tokens with no actor. 0 draws no range for them, except in a system with no speeds of its own: in Fallout 2d20, 0 means a zone of 10 units, and any other number here is the size of a zone."
       },
       "subtractUsed": {
         "Name": "Subtract movement already used",
@@ -107,6 +111,10 @@
         "Name": "Walk speed",
         "Hint": "How fast tokens travel across the map, in grid spaces per second, for everyone. Foundry's own speed is 6. Each movement action keeps its usual pace relative to this, so swimming and crawling stay at half speed. This is how the move is animated, not how far a token can go."
       },
+      "powerWalkSpeed": {
+        "Name": "Power armor walk speed",
+        "Hint": "How fast a token in power armor travels across the map on foot, in grid spaces per second: a suit of it, someone wearing one, and so whoever is mounted on a suit. It is never faster than the walk speed. 0 lets power armor walk as fast as everything else. This is how the move is animated, not how far a token can go."
+      },
       "pathfinding": {
         "Name": "Find a way round",
         "Hint": "When the straight route to where you are dragging is blocked, plan the cheapest route round instead of stopping at the obstacle; and when it crosses something that costs extra movement, take a cheaper route if there is one. Turn this off if another module does your pathfinding."
@@ -136,13 +144,14 @@
     "TokenConfig": {
       "armor": {
         "Label": "Step sound",
-        "Hint": "What this token's steps sound like. Go by the creature gives hoofbeats to anything named as a horse or another hoofed animal, reads the armor the actor wears where the game system has it, and is unarmored otherwise.",
+        "Hint": "What this token's steps sound like. Go by the creature gives hoofbeats to anything named as a horse or another hoofed animal and power armor steps to anything named as a suit of power armor, reads the armor the actor wears where the game system has it, and is unarmored otherwise.",
         "detect": "Go by the creature",
         "unarmored": "Unarmored",
         "light": "Light armor",
         "medium": "Medium armor",
         "heavy": "Heavy armor",
-        "hooves": "Hooves"
+        "hooves": "Hooves",
+        "power": "Power armor"
       },
       "flight": {
         "Label": "Flight sound",
@@ -167,6 +176,7 @@
       }
     },
     "Notify": {
+      "PowerSoundsEmpty": "Token Movement found no audio files to use as power armor steps in \"{folder}\". The built-in steps are used until there are some.",
       "TeleportOffMap": "Point at the map where the tokens should land, then press the teleport key.",
       "TeleportLocked": "The selected tokens are locked, so they were not teleported.",
       "NoSpeed": "Token Movement could not find a speed for this token, so no range is drawn. Set a speed data path or a fallback speed in the module settings.",

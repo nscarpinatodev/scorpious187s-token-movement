@@ -1,4 +1,6 @@
-import { MODULE_ID, SETTINGS, ANIMATION_STYLES, CORE_WALK_SPEED, STEP_SOUND_AUTO } from './constants.js';
+import {
+  MODULE_ID, SETTINGS, ANIMATION_STYLES, CORE_WALK_SPEED, STEP_SOUND_AUTO, POWER_SOUND_LIST, POWER_WALK_SPEED,
+} from './constants.js';
 
 const L = (key) => `S187MOVE.Settings.${key}`;
 
@@ -90,6 +92,14 @@ export function registerSettings() {
     range: { min: 2, max: 16, step: 0.5 },
     onChange: applyWalkSpeed,
   });
+  // A suit of power armor is heavy, and walks like it. World-scoped for the
+  // same reason as the walk speed.
+  register(SETTINGS.powerWalkSpeed, {
+    scope: 'world',
+    type: Number,
+    default: POWER_WALK_SPEED,
+    range: { min: 0, max: 16, step: 0.5 },
+  });
 
   // ---- Step sounds
   register(SETTINGS.stepSounds, { scope: 'client', type: Boolean, default: true });
@@ -119,6 +129,23 @@ export function registerSettings() {
     type: String,
     default: '',
     filePicker: 'audio',
+    onChange: soundChanged,
+  });
+  // A world's own recordings for power armor: a folder, so there can be
+  // several and a walk does not repeat one. They stay where the GM keeps
+  // them; the module only ever plays them.
+  register(SETTINGS.powerSounds, {
+    scope: 'world',
+    type: String,
+    default: '',
+    filePicker: 'folder',
+    onChange: soundChanged,
+  });
+  game.settings.register(MODULE_ID, POWER_SOUND_LIST, {
+    scope: 'world',
+    config: false,
+    type: Object,
+    default: { folder: '', sources: [], every: 0 },
     onChange: soundChanged,
   });
 

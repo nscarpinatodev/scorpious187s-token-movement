@@ -1,6 +1,27 @@
 # Changelog
 
-## 0.2.1 (unreleased)
+## 0.3.0 (unreleased)
+
+Scenes with no grid.
+
+- The range is drawn on a scene with no grid. There are no spaces to paint, so each band is an area, in the same colours and in either look. Walls cast shadows in it: the range goes round the ends of walls, a place behind one is coloured by what it costs to walk round to it, and a place with no way in is left out. Open doors let it through. Movement already used, waypoints, the pinned range and Range while dragging all work as on a grid.
+- Pathfinding on a scene with no grid. A route that is stopped short turns just off the end of each wall in its way, by the shortest way there is, and costs what the range shows.
+- A player under token vision is shown the range only where they can see at that moment.
+- Not yet, with no grid: difficult terrain is not counted in the range, and the route and the trail are core's ruler line.
+
+Fallout 2d20.
+
+- A preset for Fallout 2d20, which had none, so no range was drawn. Fallout moves by zones and nobody has a speed, so every token gets the same range: one zone for a move and two for a sprint, a zone being 10 of the scene's distance units. Fallback speed sets another zone size.
+- Step sounds follow what a Fallout character wears: a robot's plating is plate, any other armor is the middle weight, clothing is cloth.
+
+Power armor.
+
+- Power armor has footsteps of its own: the clank and whirr of a walking machine, a stride at a time. They are robot steps recorded by Lee Barkovich, used under CC-BY 3.0 and credited in `assets/sounds/CREDITS.md`. A token named as power armor has them (power armor, exosuit, T-45, T-60, X-01 and so on), which covers a suit that stands as a token for a character to climb into: with Token Mounting it is the suit that walks, so the suit is what is heard. A Fallout character wearing power armor has them too, and Token Configuration's Step sound has a Power armor choice for anything else.
+- Power armor walks slower: 4 spaces a second where everything else goes at the walk speed, 6 unless you have changed it. A new world setting, Power armor walk speed, sets the pace. It is how the move is animated, not how far the token can go, and someone mounted on a suit of power armor moves at the suit's pace.
+- A world can use its own recordings for power armor steps: a new world setting names a folder, and every audio file in it is played in turn in place of the built-in steps.
+- The `step` hook's sound and `getStepClass` can now say `power`.
+
+Pathfinder and Starfinder.
 
 - In Pathfinder and Starfinder 2e the range follows the pointer again as a token is dragged: it re-centres on the pointer, shrinks by what the route so far has cost, and dims what has gone out of reach, so you can see what the actions you have left can still reach from there. 0.1.2 had stopped this in every system to fix the colours in D&D, where a space back towards the start was painted as a dash. Every other system keeps the range where the token was picked up.
 - A new setting for each user, Range while dragging, chooses between the two: suit the game system, follow the pointer, or stay where the token was picked up.

@@ -84,7 +84,8 @@ export function getSpeed(token, action) {
     log.debug(`speed ${speed} for "${action}" from ${found.path}`);
     return speed;
   }
-  const fallback = Number(setting(SETTINGS.defaultSpeed)) || 0;
+  // What the world says, or failing that what the system's preset says.
+  const fallback = Number(setting(SETTINGS.defaultSpeed)) || SYSTEM_PRESETS[game.system.id]?.fallback || 0;
   log.debug(`no speed found for "${action}"; fallback ${fallback}`);
   return Math.max(fallback, 0);
 }

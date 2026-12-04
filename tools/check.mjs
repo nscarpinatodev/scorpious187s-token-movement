@@ -288,7 +288,92 @@ check('step class: the token, then a hook, then hooves, then the armor worn', ()
   }
 });
 
-const { movementSound, soundAt } = await import(pathToFileURL(join(root, 'scripts/sounds.js')));
+const { movementSound, soundAt, strideOf } = await import(pathToFileURL(join(root, 'scripts/sounds.js')));
+const { POWER_ARMOR_NAMES, hasPowerArmor } = await import(pathToFileURL(join(root, 'scripts/creatures.js')));
+const { walkSpeedOf } = await import(pathToFileURL(join(root, 'scripts/armor.js')));
+check('power armor is heard as power armor, worn or ridden', () => {
+  const saved = { game: globalThis.game, Hooks: globalThis.Hooks };
+  const settings = { stepSoundSet: 'auto', stepSound: '', stepWeight: true };
+  globalThis.game = { system: { id: 'fallout' }, settings: { get: (id, key) => settings[key] } };
+  globalThis.Hooks = { callAll: () => {} };
+  try {
+    for (const name of ['Power Armor', 'T-60 Power Armour', 'Raider power armor frame', 'X-01', 'Exosuit Mk II', 'T-45s']) {
+      assert(namedIn(name, POWER_ARMOR_NAMES), `${name} is power armor`);
+    }
+    for (const name of ['Powerful Armor of Kings', 'Armor', 'Power Fist', 'T-800', 'XT-45', 'Powder Ganger', '', null]) {
+      assert(!namedIn(name, POWER_ARMOR_NAMES), `${name} is not`);
+    }
+    const token = (name, { width = 1, items = [], flags = {}, actorName = name } = {}) => ({
+      name, width, height: width, movementAction: 'walk', flags: { [MODULE_ID]: flags }, actor: { name: actorName, items },
+    });
+    const worn = (apparelType, equipped = true) => ({ type: 'apparel', system: { apparelType, equipped } });
+
+    // The suit as a token of its own: this is what walks when someone is in it.
+    const suit = token('Power Armor', { width: 2 });
+    assert(hasPowerArmor(suit) && (stepClassOf(suit) === 'power'), 'a token named as power armor');
+    assert(stepClassOf(token('Brynn', { actorName: 'T-51 Power Armor' })) === 'power', "or whose actor is");
+    const sound = movementSound(suit);
+    assert(sound.kind === 'power' && (sound.sources === STEP_SOUND_SETS.power), 'plays the power armor steps');
+    assert(sound.every === SOUND_RHYTHMS.power.every && (sound.every > 0), 'a stride at a time');
+    assert(sound.size === null, 'a Large suit is as recorded');
+    assert(movementSound(token('Power Armor', { width: 3 })).size === 'large', 'a Huge one is a size up');
+    assert(movementSound(suit, 'fly') === null, 'and it does not flap');
+
+    // Worn, in Fallout.
+    const wearer = token('Nora', { items: [worn('armor'), worn('powerArmor')] });
+    assert(stepClassOf(wearer) === 'power', 'a character in power armor');
+    assert(armorClassOf(wearer) === 'heavy', 'whose armor, for anything that asks only the weight, is heavy');
+    assert(stepClassOf(token('Nora', { items: [worn('powerArmor', false)] })) === 'unarmored', 'not when it is not on');
+    assert(stepClassOf(token('Nora', { items: [worn('armor')] })) === 'medium', 'ordinary armor is ordinary armor');
+
+    // What the token says for itself comes first, either way.
+    assert(stepClassOf(token('Power Armor', { flags: { armor: 'light' } })) === 'light', 'a suit told otherwise');
+    assert(stepClassOf(token('Dogmeat', { flags: { armor: 'power' } })) === 'power', 'and anything can be told it is one');
+    // Hooves are looked for first: a horse in barding still walks on hooves.
+    assert(stepClassOf(token('Power Armor Horse')) === 'hooves', 'a horse is a horse');
+    // The same in a system with no armor to read.
+    globalThis.game.system.id = 'some-other-system';
+    assert(stepClassOf(suit) === 'power', 'in any system');
+
+    // Power armor walks at its own, slower pace; nothing else does.
+    settings.powerWalkSpeed = 4;
+    const randal = token('Randal');
+    assert(walkSpeedOf(suit, 6) === 4, 'a suit walks at 4 where the walk speed is 6');
+    assert(walkSpeedOf(suit, 6, 'crawl') === 4, 'on foot, whatever the gait');
+    assert(walkSpeedOf(randal, 6) === 6, 'a man on foot is not slowed');
+    assert(walkSpeedOf(suit, 6, 'fly') === 6, 'a suit that flies, flies like anything else');
+    assert(walkSpeedOf(suit, 3) === 3, 'never faster than the walk speed');
+    assert(walkSpeedOf({ document: suit }, 6) === 4, 'a placed token, not only its document');
+    settings.powerWalkSpeed = 0;
+    assert(walkSpeedOf(suit, 6) === 6, '0 switches it off');
+    settings.powerWalkSpeed = 4;
+    globalThis.game.system.id = 'fallout';
+    assert(walkSpeedOf(token('Nora', { items: [worn('powerArmor')] }), 6) === 4, 'someone wearing a suit');
+    assert(walkSpeedOf(token('Nora', { items: [worn('armor')] }), 6) === 6, 'but not someone in ordinary armor');
+    globalThis.game.system.id = 'some-other-system';
+
+    // A world's own recordings take the place of the built-in steps, once its
+    // GM has named a folder and it has been looked into.
+    const own = { folder: 'sounds/power-armor', sources: ['sounds/power-armor/a.wav', 'sounds/power-armor/b.wav'], every: 340 };
+    settings.powerSounds = 'sounds/power-armor';
+    assert(movementSound(suit).sources === STEP_SOUND_SETS.power, 'a folder not looked into yet changes nothing');
+    settings.powerSoundList = own;
+    const mine = movementSound(suit);
+    assert((mine.kind === 'power') && (mine.sources === own.sources) && (mine.every === 340), "the world's own files, at their own pace");
+    assert(movementSound(token('Randal')).sources !== own.sources, 'and only for power armor');
+    settings.powerSounds = 'sounds/elsewhere';
+    assert(movementSound(suit).sources === STEP_SOUND_SETS.power, 'a list made for another folder is not used');
+    settings.powerSounds = '';
+    assert(movementSound(suit).sources === STEP_SOUND_SETS.power, 'no folder, the built-in steps');
+    // A stride is as long as most of the shortest recording, within reason.
+    assert(strideOf([0.4, 1.25]) === 340, 'most of the shortest');
+    assert(strideOf([0.1]) === 300, 'never a patter');
+    assert(strideOf([5]) === 1500, 'never a wait');
+    assert(strideOf([]) === SOUND_RHYTHMS.power.every && (strideOf([NaN]) === SOUND_RHYTHMS.power.every), 'lengths unknown: the built-in pace');
+  } finally {
+    globalThis.game = saved.game; globalThis.Hooks = saved.Hooks;
+  }
+});
 check('what a token sounds like depends on how it is moving', () => {
   const saved = { game: globalThis.game, Hooks: globalThis.Hooks };
   const settings = { stepSoundSet: 'auto', stepSound: '', stepWeight: true };
@@ -390,6 +475,32 @@ check('the range follows a drag where a band is an action, and the user can say 
   }
   const speed = readFileSync(join(root, 'scripts/speed.js'), 'utf8');
   assert(speed.includes("choice === 'follow'") && speed.includes("choice === 'stay'"), 'speed.js does not honour the choice');
+});
+
+check('Fallout: a zone for everyone, and armor from what is worn', () => {
+  const preset = SYSTEM_PRESETS.fallout;
+  // Nobody has a speed to read. Everyone moves a zone, 10 of the scene's units.
+  assert(preset && (preset.unit === 'distance') && (preset.fallback === 10), 'a zone of 10 scene units');
+  assert(resolveSpeed({ system: { unofficalSpeed: 8 } }, 'walk', preset) === null, 'no speed is read from the actor');
+  assert(preset.bands === undefined, 'the usual two bands: a move is one zone and a sprint two');
+  const source = readFileSync(join(root, 'scripts/speed.js'), 'utf8');
+  assert(source.includes('Number(setting(SETTINGS.defaultSpeed)) || SYSTEM_PRESETS[game.system.id]?.fallback || 0'),
+    "the world's fallback speed comes before the preset's");
+  // Only a system with no speeds of its own has one.
+  for (const [id, other] of Object.entries(SYSTEM_PRESETS)) assert((id === 'fallout') || (other.fallback === undefined), `${id} has a fallback`);
+
+  const item = (type, apparelType, equipped = true, more = {}) => ({ type, system: { apparelType, equipped, ...more } });
+  const worn = (...items) => armorCategory(preset.armor({ items }));
+  assert(worn() === null, 'nothing worn');
+  assert(worn(item('apparel', 'clothing'), item('apparel', 'headgear')) === null, 'clothes are not armor');
+  assert(worn(item('apparel', 'armor')) === 'medium', 'a piece of armor');
+  assert(worn(item('apparel', 'armor', false)) === null, 'armor that is not on');
+  assert(worn(item('apparel', 'armor'), item('apparel', 'powerArmor')) === 'heavy', 'power armor over anything else');
+  assert(worn(item('apparel', 'armor', true, { powerArmor: { isFrame: true } })) === 'heavy', 'a power armor frame');
+  assert(worn(item('robot_armor', 'plating')) === 'heavy', "a robot's plating");
+  assert(worn(item('robot_armor', 'armor')) === 'medium', "a robot's armor");
+  assert(worn(item('weapon', 'armor')) === null, 'only apparel counts');
+  assert(armorCategory(preset.armor(null)) === null, 'no actor');
 });
 
 /* ---------------- 3. Reachability ---------------- */
@@ -1007,6 +1118,107 @@ const { planLandings } = await import(pathToFileURL(join(root, 'scripts/teleport
       assert((sent.get(b.id).x >= 0) && (sent.get(b.id).y >= 0) && (sent.get(b.id).x + b.width <= canvasSize.width) && (sent.get(b.id).y + b.height <= canvasSize.height), `${b.id} is wholly on the canvas`);
     }
     assert((sent.get('far').x === canvasSize.width - 100) && (sent.get('big').y === canvasSize.height - 200), 'the group is hard against the corner');
+  });
+}
+
+/* ---------------- 5. No grid ---------------- */
+
+const { wallCorners, reach, route: openRoute, circlePoints } = await import(pathToFileURL(join(root, 'scripts/gridless.js')));
+
+{
+  const wall = (ax, ay, bx, by) => ({ a: { x: ax, y: ay }, b: { x: bx, y: by } });
+  const near = (a, b, slack = 1e-6) => Math.abs(a - b) <= slack;
+  const has = (corners, x, y) => corners.some((corner) => near(corner.x, x, 1e-6) && near(corner.y, y, 1e-6));
+  // Does the straight line between two places cross a wall? Touching an end does not count.
+  const side = (p, q, r) => Math.sign(((q.x - p.x) * (r.y - p.y)) - ((q.y - p.y) * (r.x - p.x)));
+  const crosses = (p, q, w) => (side(p, q, w.a) * side(p, q, w.b) < 0) && (side(w.a, w.b, p) * side(w.a, w.b, q) < 0);
+  const seesPast = (walls) => (from, to) => !walls.some((w) => crosses(from, to, w));
+  const run = (generator) => { let step; do step = generator.next(); while (!step.done); return step.value; };
+  const far = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
+
+  check('a route can turn just off the open side of each end of a wall', () => {
+    // One wall: a place straight off each end.
+    const one = wallCorners([wall(0, 0, 100, 0)], 10);
+    assert(one.length === 2 && has(one, -10, 0) && has(one, 110, 0), `a lone wall: ${JSON.stringify(one)}`);
+    // Two walls end to end are one wall.
+    const straight = wallCorners([wall(0, 0, 100, 0), wall(100, 0, 250, 0)], 10);
+    assert(straight.length === 2 && has(straight, -10, 0) && has(straight, 260, 0), `end to end: ${JSON.stringify(straight)}`);
+    // A corner: only its outside, and the two free ends.
+    const bend = wallCorners([wall(0, 0, 100, 0), wall(100, 0, 100, 100)], 10);
+    const out = 10 / Math.SQRT2;
+    assert(bend.length === 3, `a bend has three: ${JSON.stringify(bend)}`);
+    assert(has(bend, 100 + out, -out), 'the outside of the bend');
+    assert(!bend.some((corner) => (corner.x < 100) && (corner.x > 0) && (corner.y > 0)), 'nothing in the crook of the bend');
+    // A closed room: the four outside corners, none inside.
+    const room = wallCorners([wall(0, 0, 100, 0), wall(100, 0, 100, 100), wall(100, 100, 0, 100), wall(0, 100, 0, 0)], 10);
+    assert(room.length === 4, `a room has four: ${JSON.stringify(room)}`);
+    assert(room.every((corner) => (corner.x < 0 || corner.x > 100) && (corner.y < 0 || corner.y > 100)), 'all four are outside it');
+    // Four walls meeting like a plus sign leave nothing to turn at in the middle.
+    const plus = wallCorners([wall(0, 0, 100, 0), wall(0, 0, -100, 0), wall(0, 0, 0, 100), wall(0, 0, 0, -100)], 10);
+    assert(plus.length === 4 && !plus.some((corner) => far(corner, { x: 0, y: 0 }) < 50), `a plus: ${JSON.stringify(plus)}`);
+    // A wall of no length is no wall.
+    assert(wallCorners([wall(5, 5, 5, 5)], 10).length === 0, 'a wall of no length');
+  });
+
+  check('the range with no grid goes round the ends of walls', () => {
+    // A wall across the way, 300 px ahead, 400 px wide.
+    const walls = [wall(300, -200, 300, 200)];
+    const corners = wallCorners(walls, 10);
+    const start = { x: 0, y: 0 };
+    const sees = seesPast(walls);
+    const open = run(reach({ start, limit: 1000, corners: [], sees }));
+    assert(open.length === 1 && open[0].cost === 0, 'open ground: only the start');
+    const reached = run(reach({ start, limit: 1000, corners, sees }));
+    assert(reached.length === 3, `the start and both ends: ${reached.length}`);
+    assert(reached[0].cost === 0 && !reached[0].via, 'the start comes first');
+    for (const place of reached.slice(1)) {
+      assert(near(place.cost, far(start, place)), 'an end in plain view costs the straight line to it');
+      assert(place.via === reached[0], 'and is reached from the start');
+    }
+    assert(reached[1].cost <= reached[2].cost, 'nearest first');
+    // Not far enough to get to either end: just the start.
+    assert(run(reach({ start, limit: 300, corners, sees })).length === 1, 'the ends are out of range');
+    // A second wall hidden behind the first: its ends are reached by way of the first.
+    const more = [...walls, wall(500, 0, 500, 300)];
+    const hidden = run(reach({ start, limit: 1000, corners: wallCorners(more, 10), sees: seesPast(more) }));
+    const top = hidden.find((place) => near(place.x, 500) && near(place.y, -10));
+    assert(top && top.via && (top.via !== hidden[0]), 'the far wall end is reached round the near wall');
+    assert(near(top.cost, top.via.cost + far(top.via, top)), 'and costs the way round');
+  });
+
+  check('a route with no grid is a string pulled tight round the walls', () => {
+    const walls = [wall(300, -200, 300, 100)];
+    const corners = wallCorners(walls, 10);
+    const sees = seesPast(walls);
+    const start = { x: 0, y: 0 };
+    // In plain view: no corners, the straight line.
+    const clear = run(openRoute({ start, goal: { x: 200, y: 50 }, corners, sees }));
+    assert(clear && (clear.corners.length === 0) && near(clear.cost, far(start, { x: 200, y: 50 })), 'a goal in view is gone to straight');
+    // Behind the wall: round the nearer end, which is the lower one.
+    const goal = { x: 600, y: 0 };
+    const round = run(openRoute({ start, goal, corners, sees }));
+    assert(round && (round.corners.length === 1), `one turn: ${JSON.stringify(round)}`);
+    assert(near(round.corners[0].x, 300) && near(round.corners[0].y, 110), 'at the nearer end of the wall');
+    assert(near(round.cost, far(start, round.corners[0]) + far(round.corners[0], goal)), 'costing the two straight legs');
+    // The long way round is never taken, and a limit shorter than the short way finds nothing.
+    assert(run(openRoute({ start, goal, corners, sees, limit: round.cost - 1 })) === null, 'too far for the limit');
+    // Shut in a room: no way.
+    const room = [wall(500, -100, 700, -100), wall(700, -100, 700, 100), wall(700, 100, 500, 100), wall(500, 100, 500, -100)];
+    // (A goal off the room's diagonals: the stand-in for the token here lets a line through the exact point where two walls meet.)
+    assert(run(openRoute({ start, goal: { x: 620, y: 30 }, corners: wallCorners(room, 10), sees: seesPast(room) })) === null, 'no way into a closed room');
+    // Two walls to thread: a turn at each.
+    const two = [wall(300, -1000, 300, 100), wall(600, -100, 600, 1000)];
+    const threaded = run(openRoute({ start, goal: { x: 900, y: 0 }, corners: wallCorners(two, 10), sees: seesPast(two) }));
+    assert(threaded && (threaded.corners.length === 2), `two turns: ${JSON.stringify(threaded)}`);
+    assert(near(threaded.corners[0].x, 300) && near(threaded.corners[1].x, 600), 'in the order they are met');
+  });
+
+  check('a circle is drawn finely enough and no finer', () => {
+    const small = circlePoints(0, 0, 10);
+    const big = circlePoints(50, 50, 100000);
+    assert(small.length === 48, 'never fewer than 24 pieces');
+    assert(big.length === 360, 'never more than 180');
+    for (let n = 0; n < big.length; n += 2) assert(near(Math.hypot(big[n] - 50, big[n + 1] - 50), 100000, 1e-6), 'every point on the rim');
   });
 }
 

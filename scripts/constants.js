@@ -23,7 +23,9 @@ export const SETTINGS = Object.freeze({
   stepWeight: 'stepWeight',
   // World-scoped: these decide what the rules are, not how they look.
   stepSound: 'stepSound',
+  powerSounds: 'powerSounds',
   walkSpeed: 'walkSpeed',
+  powerWalkSpeed: 'powerWalkSpeed',
   speedPath: 'speedPath',
   speedUnit: 'speedUnit',
   defaultSpeed: 'defaultSpeed',
@@ -33,6 +35,16 @@ export const SETTINGS = Object.freeze({
   maxSpaces: 'maxSpaces',
   debug: 'debug',
 });
+
+/**
+ * A world setting nobody sees: what is in the folder named by `powerSounds`,
+ * as the GM's client found it. Players may not be allowed to look inside a
+ * folder, so the GM looks and everyone reads the answer.
+ */
+export const POWER_SOUND_LIST = 'powerSoundList';
+
+/** How fast a suit of power armor walks, in grid spaces per second, unless the world says otherwise. */
+export const POWER_WALK_SPEED = 4;
 
 /** Foundry's own token travel speed, in grid spaces per second. */
 export const CORE_WALK_SPEED = 6;
@@ -80,8 +92,11 @@ export const FLAGS = Object.freeze({
 /** What a walker is wearing, lightest first. Each has its own step sounds. */
 export const ARMOR_CLASSES = Object.freeze(['unarmored', 'light', 'medium', 'heavy']);
 
-/** Every kind of step: what a walker wears, or that it walks on hooves. */
-export const STEP_CLASSES = Object.freeze([...ARMOR_CLASSES, 'hooves']);
+/**
+ * Every kind of step: what a walker wears, that it walks on hooves, or that
+ * it is a suit of power armor (or someone in one).
+ */
+export const STEP_CLASSES = Object.freeze([...ARMOR_CLASSES, 'hooves', 'power']);
 
 /** What a token can be said to sound like in the air. */
 export const FLIGHT_CLASSES = Object.freeze(['wings', 'none']);
@@ -115,6 +130,7 @@ export const STEP_SOUND_SETS = Object.freeze({
   medium: variants('steps/medium', 4, 'ogg'),
   heavy: variants('steps/heavy', 4, 'ogg'),
   hooves: variants('steps/hooves', 1, 'ogg'),
+  power: variants('steps/power', 4, 'ogg'),
   classic: variants('step', 2, 'wav'),
 });
 
@@ -131,12 +147,14 @@ export const FLIGHT_SOUND_SETS = Object.freeze({
  *             sound starts on a landing, so it keeps time with the token; this
  *             is how long it waits before the landing it starts on again.
  *             Hooves are one stride of a gallop, three beats in 460 ms; a wing
- *             beats about once a second.
+ *             beats about once a second; a suit of power armor takes long
+ *             strides, and each step is most of a second of machinery.
  *   recorded  the size of the creature in the recording. Big creatures sound
  *             big by being played lower than the recording; a horse is Large
  *             already, so it is only weighted when the token is bigger still.
  */
 export const SOUND_RHYTHMS = Object.freeze({
   hooves: Object.freeze({ every: 420, recorded: 'large' }),
+  power: Object.freeze({ every: 450, recorded: 'large' }),
   wings: Object.freeze({ every: 900, recorded: 'large' }),
 });

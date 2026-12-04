@@ -1,6 +1,6 @@
 /**
  * What a creature is, as far as its sound goes: whether it walks on hooves,
- * and whether it flies on wings.
+ * whether it is a suit of power armor, and whether it flies on wings.
  *
  * No game system says either. A riding horse and a wolf are the same statblock
  * with different numbers, and a fly speed is as likely to be a spell as a pair
@@ -21,6 +21,16 @@ export const HOOFED_NAMES = Object.freeze([
   'horse', 'warhorse', 'steed', 'pony', 'mule', 'donkey', 'stallion', 'mare', 'destrier',
   'pegasus', 'unicorn', 'nightmare', 'centaur', 'zebra',
   'elk', 'stag', 'deer', 'moose', 'reindeer', 'ox', 'oxen', 'bison', 'aurochs',
+]);
+
+/**
+ * Things whose steps are those of a suit of power armor: the suit itself,
+ * standing as a token of its own for someone to climb into, and anything
+ * else that walks as one. The model numbers are Fallout's.
+ */
+export const POWER_ARMOR_NAMES = Object.freeze([
+  'power armor', 'power armour', 'powered armor', 'powered armour', 'power suit', 'power frame',
+  'exosuit', 'exo-suit', 'T-45', 'T-51', 'T-60', 'T-65', 'X-01', 'X-02',
 ]);
 
 /** Creatures whose flight is wingbeats. */
@@ -67,6 +77,15 @@ function namesOf(document) {
  */
 export function hasHooves(token) {
   return namedIn(namesOf(token?.document ?? token), HOOFED_NAMES);
+}
+
+/**
+ * Is this token a suit of power armor, going by what it is called?
+ * @param {object} token  A Token or a TokenDocument
+ * @returns {boolean}
+ */
+export function hasPowerArmor(token) {
+  return namedIn(namesOf(token?.document ?? token), POWER_ARMOR_NAMES);
 }
 
 /**

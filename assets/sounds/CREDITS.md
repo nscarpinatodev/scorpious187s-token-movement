@@ -21,6 +21,19 @@ Each step is a footfall with the worn layer over it:
 
 `tools/build-step-sounds.mjs` is the exact recipe and rebuilds the files from the unpacked packs.
 
+## Power armor (`steps/power-1.ogg` to `power-4.ogg`)
+
+These four are not public domain. They are from [Robotic mechanic step sounds](https://opengameart.org/content/robotic-mechanic-step-sounds) by **Lee Barkovich** ([lbarkovich.com](http://www.lbarkovich.com/), originally at [archive.org/details/Berklee44Barkovich](http://www.archive.org/details/Berklee44Barkovich)), used under the [Creative Commons Attribution 3.0](https://creativecommons.org/licenses/by/3.0/) licence, which asks that he be credited and that changes be stated.
+
+| File | Made from |
+|---|---|
+| `steps/power-1.ogg` | `robotstep1.wav` |
+| `steps/power-2.ogg` | `robotstep2.wav` |
+| `steps/power-3.ogg` | `robotstep3.wav` |
+| `steps/power-4.ogg` | `robotstep4.wav` |
+
+What was changed: the quiet before each step is dropped, the last few hundredths of a second are faded, the level is set, and the result is mixed to mono and encoded as Ogg Vorbis. Nothing is added. `tools/build-power-armor-sounds.mjs` is the exact recipe and rebuilds the files from the download.
+
 ## Hooves and wings (`steps/hooves-1.ogg`, `flight/wings-1.ogg`)
 
 Both are made from recordings their authors released into the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).

@@ -12,6 +12,9 @@
  * Both take the same description of what to draw (a "painting"), so the
  * overlay itself does not care which is in use.
  *
+ * A scene with no grid has no spaces to draw, so there the range is filled
+ * areas, in whichever of the two looks is in use (see AreaRenderer).
+ *
  * @typedef {object} Painting
  * @property {{color: number, alpha: number}[]} ranges   Bands, nearest first
  * @property {Map<string, {band: number, vertices: object[]}>} cells  Reachable now
@@ -306,8 +309,184 @@ class TileRenderer {
 }
 
 /* -------------------------------------------- */
+/*  With no grid                                */
+/* -------------------------------------------- */
+
+/**
+ * The range on a scene with no grid: there are no spaces to make tiles of,
+ * so each band is one filled area. In the tiles look it keeps the soft
+ * pulsing edge and the shimmer; in the flat look each band has a hard outline.
+ *
+ * @typedef {{outer: number[], holes: number[][]}} AreaShape  An outline and the holes in it
+ * @typedef {object} AreaPainting
+ * @property {{band: number, shapes: AreaShape[]}[]} rings   What each band adds to the one before
+ * @property {{band: number, shapes: AreaShape[]}[]} within  Everything inside each band but the last
+ * @property {AreaShape[]} whole    Everything that can be reached
+ * @property {AreaShape[]} spent    What the route has put out of reach
+ */
+class AreaRenderer {
+  #root = null;
+  #glow = null;
+  #fill = null;
+  #edges = null;
+  #mask = null;
+  #shimmer = null;
+  #ticking = false;
+  #started = 0;
+
+  #ensure() {
+    if (this.#root && !this.#root.destroyed && this.#root.parent) return;
+    this.forget();
+    const root = new PIXI.Container();
+    root.eventMode = 'none';
+    this.#glow = root.addChild(new PIXI.Graphics());
+    this.#fill = root.addChild(new PIXI.Graphics());
+    this.#edges = root.addChild(new PIXI.Graphics());
+    this.#shimmer = root.addChild(new PIXI.TilingSprite(getShimmerTexture(), 16, 16));
+    this.#mask = root.addChild(new PIXI.Graphics());
+    this.#shimmer.mask = this.#mask;
+    this.#shimmer.visible = false;
+    canvas.interface.grid.highlight.addChild(root);
+    this.#root = root;
+  }
+
+  /**
+   * @param {{ranges: {color: number, alpha: number}[], area: AreaPainting, accent: number}} painting
+   * @param {'tiles'|'flat'} style
+   */
+  paint(painting, style) {
+    this.#ensure();
+    const { ranges, area, accent } = painting;
+    const size = canvas.grid.size;
+    const soft = style === 'tiles';
+    const solid = (graphics, shape) => {
+      graphics.drawPolygon(shape.outer);
+      if (!shape.holes.length) return;
+      graphics.beginHole();
+      for (const hole of shape.holes) graphics.drawPolygon(hole);
+      graphics.endHole();
+    };
+    const outline = (graphics, shapes) => {
+      for (const shape of shapes) {
+        graphics.drawPolygon(shape.outer);
+        for (const hole of shape.holes) graphics.drawPolygon(hole);
+      }
+    };
+
+    const fill = this.#fill;
+    const mask = this.#mask;
+    fill.clear();
+    mask.clear();
+    fill.lineStyle(0);
+
+    if (area.spent.length) {
+      fill.beginFill(soft ? mixColor(accent, SPENT_COLOR, 0.86) : SPENT_COLOR, spentAlpha());
+      for (const shape of area.spent) solid(fill, shape);
+      fill.endFill();
+    }
+    for (const ring of area.rings) {
+      const { color, alpha } = ranges[ring.band];
+      fill.beginFill(color, alpha);
+      for (const shape of ring.shapes) solid(fill, shape);
+      fill.endFill();
+    }
+    mask.beginFill(0xffffff, 1);
+    for (const shape of area.whole) solid(mask, shape);
+    mask.endFill();
+
+    // Where one band gives way to the next.
+    const edges = this.#edges;
+    edges.clear();
+    for (const inner of area.within) {
+      const color = ranges[inner.band].color;
+      edges.lineStyle(soft
+        ? { width: Math.max(size * TILE.edge, 1.5), color: mixColor(color, 0xffffff, 0.35), alpha: 0.7, join: PIXI.LINE_JOIN.ROUND }
+        : { width: Math.max(4 * canvas.dimensions.uiScale, 2), color, alpha: 0.9, join: PIXI.LINE_JOIN.ROUND });
+      outline(edges, inner.shapes);
+    }
+
+    // The outside: a soft edge stroked several times over, or a hard line.
+    const glow = this.#glow;
+    glow.clear();
+    const outermost = area.rings.at(-1)?.band ?? 0;
+    if (area.whole.length && soft) {
+      const color = mixColor(ranges[0]?.color ?? accent, 0xffffff, 0.25);
+      for (const fraction of TILE.glow) {
+        glow.lineStyle({ width: size * fraction, color, alpha: 0.11, join: PIXI.LINE_JOIN.ROUND });
+        outline(glow, area.whole);
+      }
+    } else if (area.whole.length) {
+      edges.lineStyle({
+        width: Math.max(4 * canvas.dimensions.uiScale, 2),
+        color: ranges[outermost]?.color ?? accent,
+        alpha: 0.9,
+        join: PIXI.LINE_JOIN.ROUND,
+      });
+      outline(edges, area.whole);
+    }
+    edges.lineStyle(0);
+    glow.lineStyle(0);
+
+    this.#animate(soft && (area.whole.length > 0));
+  }
+
+  #animate(lit) {
+    const moving = lit && !!setting(SETTINGS.overlayMotion);
+    const shimmer = this.#shimmer;
+    shimmer.visible = moving;
+    this.#glow.alpha = 1;
+    if (moving) {
+      const rect = canvas.dimensions.rect;
+      shimmer.position.set(rect.x, rect.y);
+      shimmer.width = rect.width;
+      shimmer.height = rect.height;
+      shimmer.tileScale.set((WAVE_SPACES * Math.SQRT2 * canvas.grid.size) / 256);
+    }
+    if (moving && !this.#ticking) {
+      this.#started = canvas.app.ticker.lastTime;
+      canvas.app.ticker.add(this.#tick, this);
+      this.#ticking = true;
+    } else if (!moving) this.#stop();
+  }
+
+  #tick() {
+    if (!this.#root || this.#root.destroyed) {
+      this.#stop();
+      return;
+    }
+    const seconds = (canvas.app.ticker.lastTime - this.#started) / 1000;
+    this.#glow.alpha = 0.72 + (0.28 * Math.sin(2 * Math.PI * PULSE_HZ * seconds));
+    const shift = (WAVE_SPEED * canvas.grid.size * seconds) / Math.SQRT2;
+    this.#shimmer.tilePosition.set(shift, shift);
+  }
+
+  #stop() {
+    if (!this.#ticking) return;
+    canvas.app?.ticker.remove(this.#tick, this);
+    this.#ticking = false;
+  }
+
+  clear() {
+    this.#stop();
+    if (!this.#root || this.#root.destroyed) return;
+    this.#glow.clear();
+    this.#fill.clear();
+    this.#edges.clear();
+    this.#mask.clear();
+    this.#shimmer.visible = false;
+  }
+
+  forget() {
+    this.#stop();
+    if (this.#root && !this.#root.destroyed) this.#root.destroy({ children: true });
+    this.#root = this.#glow = this.#fill = this.#edges = this.#mask = this.#shimmer = null;
+  }
+}
+
+/* -------------------------------------------- */
 
 const renderers = { tiles: new TileRenderer(), flat: new FlatRenderer() };
+const areaRenderer = new AreaRenderer();
 
 /** Which look is in use. */
 export function overlayStyle() {
@@ -323,17 +502,28 @@ export function routesStyled() {
     && !!setting(SETTINGS.routeMarkers) && (overlayStyle() === 'tiles');
 }
 
-/** @param {Painting} painting */
+/**
+ * @param {Painting} painting  With `area` (an AreaPainting) in place of `cells`
+ *   and `spent` on a scene with no grid.
+ */
 export function paintRange(painting) {
   const style = overlayStyle();
+  if (painting.area) {
+    for (const renderer of Object.values(renderers)) renderer.clear();
+    areaRenderer.paint(painting, style);
+    return;
+  }
+  areaRenderer.clear();
   for (const [name, renderer] of Object.entries(renderers)) if (name !== style) renderer.clear();
   renderers[style].paint(painting);
 }
 
 export function clearRange() {
   for (const renderer of Object.values(renderers)) renderer.clear();
+  areaRenderer.clear();
 }
 
 export function forgetRange() {
   for (const renderer of Object.values(renderers)) renderer.forget();
+  areaRenderer.forget();
 }

@@ -14,6 +14,7 @@ import {
   shouldDecorate, decorate, onLinkSettled, applyLift, captureBaseScale,
 } from './animation.js';
 import { rangeOverlay } from './overlay.js';
+import { walkSpeedOf } from './armor.js';
 import { routeAround } from './pathfinding.js';
 import { advanceTrail } from './trail.js';
 
@@ -67,6 +68,18 @@ export function installTokenMixin() {
     _refreshMeshSizeAndScale() {
       super._refreshMeshSizeAndScale();
       guarded('lift scale', () => captureBaseScale(this));
+    }
+
+    /**
+     * How fast this token travels, in grid spaces per second. Core asks every
+     * token this for each leg of a move, and so does Token Mounting when it
+     * times a rider to its mount. A suit of power armor answers with its own,
+     * slower pace.
+     * @override
+     */
+    _getAnimationMovementSpeed(options) {
+      const speed = super._getAnimationMovementSpeed(options);
+      return guarded('walk speed', () => walkSpeedOf(this, speed, options?.action), speed);
     }
 
     /**
