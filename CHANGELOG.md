@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1 (unreleased)
+
+- In Pathfinder and Starfinder 2e the range follows the pointer again as a token is dragged: it re-centres on the pointer, shrinks by what the route so far has cost, and dims what has gone out of reach, so you can see what the actions you have left can still reach from there. 0.1.2 had stopped this in every system to fix the colours in D&D, where a space back towards the start was painted as a dash. Every other system keeps the range where the token was picked up.
+- A new setting for each user, Range while dragging, chooses between the two: suit the game system, follow the pointer, or stay where the token was picked up.
+
 ## 0.2.0
 
 Teleport, for the GM.

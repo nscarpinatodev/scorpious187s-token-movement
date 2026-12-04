@@ -117,6 +117,13 @@
         "Tiles": "Tiles with a glowing edge",
         "Flat": "Flat tint with outlines"
       },
+      "dragRange": {
+        "Name": "Range while dragging",
+        "Hint": "What the range does as you drag a token. Staying put, it shows what each space costs to drag the token to, and only moves on when you drop a waypoint. Following the pointer, it re-centres on the pointer with the movement the route so far leaves, and dims what has gone out of reach. Left to suit the game system, it follows the pointer in Pathfinder and Starfinder 2e, where each band is an action, and stays put in every other system.",
+        "Auto": "Suit the game system",
+        "Follow": "Follow the pointer",
+        "Stay": "Stay where the token was picked up"
+      },
       "overlayMotion": {
         "Name": "Animate the range",
         "Hint": "With the Tiles style, the edge of the range pulses gently and a slow shimmer crosses it. Untick for a still overlay."

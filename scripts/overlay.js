@@ -10,21 +10,32 @@
  * anything a module layers on top are all honoured without this module
  * knowing about any of them.
  *
- * During a drag the overlay answers one question: where could the pointer be
- * taken next, and at what price? Core routes the last leg of a drag afresh
- * every time the pointer moves, from the last waypoint the user has dropped
- * (or from the start, with none). So that is where the range is measured
- * from, with whatever the route up to that waypoint leaves. A plain drag
- * therefore shows the same range from pick-up to drop — dragging back towards
- * the start is still a short move, and is coloured as one — and the range only
- * moves on, dimming the spaces that have gone out of reach, when a waypoint
- * fixes part of the route.
+ * During a drag the overlay can answer either of two questions, and which
+ * one is the user's choice (see rangeFollowsDrag in speed.js).
+ *
+ * Where could the pointer be taken next, and at what price? Core routes the
+ * last leg of a drag afresh every time the pointer moves, from the last
+ * waypoint the user has dropped (or from the start, with none). So that is
+ * where the range is measured from, with whatever the route up to that
+ * waypoint leaves. A plain drag then shows the same range from pick-up to
+ * drop — dragging back towards the start is still a short move, and is
+ * coloured as one — and the range only moves on, dimming the spaces that
+ * have gone out of reach, when a waypoint fixes part of the route.
+ *
+ * Or: what is left once the token has got to where the pointer is? Then the
+ * range is measured from the end of the route as it stands, with whatever
+ * the whole route leaves, and it moves on and shrinks with every space the
+ * pointer crosses. That is how a turn is counted in the three-action
+ * systems, where a band is an action: a Stride out, and what the other two
+ * actions can still reach from there. The price is that a space back towards
+ * the start is coloured as a move on from the pointer, not as the short drag
+ * it would be.
  */
 
 import { SETTINGS } from './constants.js';
 import { setting } from './settings.js';
 import { guarded, log } from './logger.js';
-import { getMovementRanges, diagonalsThisTurn, bandColors, routeBands } from './speed.js';
+import { getMovementRanges, diagonalsThisTurn, bandColors, routeBands, rangeFollowsDrag } from './speed.js';
 import { explore, summarisePath, fixedIndex, samePlace } from './reachability.js';
 import { bandAt } from './shapes.js';
 import { makeNavigator } from './navigation.js';
@@ -42,8 +53,9 @@ const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve))
 const keyOf = (offset) => `${offset.i},${offset.j}`;
 
 /**
- * @typedef {object} LivePlan   The part of a drag's route that is fixed.
- * @property {{x: number, y: number}} from  The last waypoint the user dropped
+ * @typedef {object} LivePlan   The part of a drag's route the range is measured after.
+ * @property {{x: number, y: number}} from  The last waypoint the user dropped, or the
+ *   end of the route when the range follows the pointer
  * @property {string} action                Movement action the drag goes on with
  * @property {number} spent                 Cost of the route up to there, scene units
  * @property {number} diagonals             Diagonal steps the route takes up to there
@@ -61,11 +73,13 @@ function droppedWaypoints(token) {
 }
 
 /**
- * Read the fixed part of the route core is planning for this user's drag.
+ * Read how much of the route core is planning for this user's drag the range
+ * is measured after: up to the last waypoint dropped, or all of it when the
+ * range follows the pointer.
  * @param {Token} token
  * @returns {LivePlan|null}
- *   null when nothing is fixed yet: no waypoint has been dropped, so the range
- *   is still the one from where the token stands.
+ *   null when the range is still the one from where the token stands: no
+ *   waypoint has been dropped, or the pointer has not left the start.
  *
  * While a pathfinder is still searching, core keeps the part of the route it
  * is sure of — up to the last waypoint already reached — and that is what is
@@ -79,7 +93,8 @@ function readLivePlan(token) {
 
   const arrived = !planned.unreachableWaypoints?.length;
   const dropped = droppedWaypoints(token);
-  const index = fixedIndex(path, dropped, arrived);
+  const follows = rangeFollowsDrag();
+  const index = follows ? path.length - 1 : fixedIndex(path, dropped, arrived);
   if (index === 0) return null;
 
   // Core has already priced every step of the route, continuing from this
@@ -100,7 +115,7 @@ function readLivePlan(token) {
   // Where the waypoint is, is asked of the waypoint itself when it can be:
   // the path's own copy may be the one core stopped a pixel short.
   const reached = path[index];
-  const at = dropped?.findLast((waypoint) => samePlace(waypoint, reached)) ?? reached;
+  const at = (follows ? null : dropped?.findLast((waypoint) => samePlace(waypoint, reached))) ?? reached;
   if ((cost === 0) && samePlace(at, path[0])) return null;
 
   // The leg still to come is made in whatever action the drag is in now.
@@ -189,8 +204,8 @@ function readRoute(token, footprint) {
  * Gather everything the search needs for one token, or null if there is
  * nothing to draw (gridless scene, unknown speed, teleporting…).
  * @param {Token} token
- * @param {LivePlan|null} [live]  Start from the last waypoint dropped on a
- *   planned route instead of from where the token stands.
+ * @param {LivePlan|null} [live]  Start from where a planned route has got to
+ *   (see LivePlan) instead of from where the token stands.
  */
 function buildPlan(token, live = null) {
   if (!canvas.ready) return null;

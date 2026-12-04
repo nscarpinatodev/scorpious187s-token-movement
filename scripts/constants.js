@@ -9,6 +9,7 @@ export const SETTINGS = Object.freeze({
   pathfinding: 'pathfinding',
   rangeOverlay: 'rangeOverlay',
   overlayStyle: 'overlayStyle',
+  dragRange: 'dragRange',
   overlayMotion: 'overlayMotion',
   routeMarkers: 'routeMarkers',
   colorScheme: 'colorScheme',

@@ -48,6 +48,23 @@ function activePreset() {
   };
 }
 
+/**
+ * Does the range move on with the pointer during a drag?
+ *
+ * It can answer either of two questions. Left where the token was picked
+ * up, it says what each space costs to drag the token to. Following the
+ * pointer, it says what is left once the token has got to where the pointer
+ * is. The user chooses; left to suit the system, it follows where the
+ * system's preset says so.
+ * @returns {boolean}
+ */
+export function rangeFollowsDrag() {
+  const choice = setting(SETTINGS.dragRange);
+  if (choice === 'follow') return true;
+  if (choice === 'stay') return false;
+  return !!SYSTEM_PRESETS[game.system.id]?.follow;
+}
+
 /** Is this token taking part in a combat that has begun? */
 export function inActiveCombat(token) {
   const combat = token.combatant?.combat ?? null;

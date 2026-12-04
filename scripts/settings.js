@@ -139,6 +139,17 @@ export function registerSettings() {
     },
     onChange: rangeChanged,
   });
+  register(SETTINGS.dragRange, {
+    scope: 'client',
+    type: String,
+    default: 'auto',
+    choices: {
+      auto: L('dragRange.Auto'),
+      follow: L('dragRange.Follow'),
+      stay: L('dragRange.Stay'),
+    },
+    onChange: rangeChanged,
+  });
   register(SETTINGS.overlayMotion, {
     scope: 'client', type: Boolean, default: true, onChange: rangeChanged,
   });

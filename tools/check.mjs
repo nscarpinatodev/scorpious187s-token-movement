@@ -376,6 +376,22 @@ check('unknown actor or preset resolves to null', () => {
   assert(resolveSpeed({ system: {} }, 'walk', null) === null, 'no preset');
 });
 
+check('the range follows a drag where a band is an action, and the user can say otherwise', () => {
+  // Left to suit the system, only the three-action systems follow the pointer.
+  for (const [id, preset] of Object.entries(SYSTEM_PRESETS)) {
+    const threeActions = (id === 'pf2e') || (id === 'sf2e');
+    assert(!!preset.follow === threeActions, `${id}: follow should be ${threeActions}`);
+    assert(!preset.follow || (preset.bands?.length === 3), `${id} follows but has no three bands`);
+  }
+  const source = readFileSync(join(root, 'scripts/settings.js'), 'utf8');
+  for (const [choice, label] of [['auto', 'Auto'], ['follow', 'Follow'], ['stay', 'Stay']]) {
+    assert(source.includes(`${choice}: L('dragRange.${label}')`), `settings.js offers no ${choice} choice`);
+    assert(lang.S187MOVE.Settings.dragRange[label], `lang lacks dragRange.${label}`);
+  }
+  const speed = readFileSync(join(root, 'scripts/speed.js'), 'utf8');
+  assert(speed.includes("choice === 'follow'") && speed.includes("choice === 'stay'"), 'speed.js does not honour the choice');
+});
+
 /* ---------------- 3. Reachability ---------------- */
 
 const { runToEnd, makeStepMetric, boundaryEdges, boundaryLoops, summarisePath, runRoute, turningPoints, priceCells, fixedIndex } = await import(pathToFileURL(join(root, 'scripts/reachability.js')));

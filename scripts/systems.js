@@ -9,7 +9,10 @@
  * the three-action systems. `colors` gives those bands colours of the
  * system's own, used when the colour scheme is left to suit the system: in
  * the three-action systems green, yellow and red for one, two and three
- * actions' worth of movement.
+ * actions' worth of movement. `follow` says the range moves on with the
+ * pointer during a drag when the user leaves that to the system: in the
+ * three-action systems, where a band is an action, what matters as a token
+ * is dragged is how many actions are left from where it has got to.
  *
  * Values may be a number, a numeric string, or an object carrying the number
  * in `value` or `total` — see `readNumber`.
@@ -44,6 +47,7 @@ export const SYSTEM_PRESETS = Object.freeze({
     unit: 'distance',
     bands: [1, 2, 3],
     colors: [0x4cd964, 0xffd23f, 0xff5a4f],
+    follow: true,
     armor: wornArmorCategory,
   },
   sf2e: {
@@ -55,6 +59,7 @@ export const SYSTEM_PRESETS = Object.freeze({
     unit: 'distance',
     bands: [1, 2, 3],
     colors: [0x4cd964, 0xffd23f, 0xff5a4f],
+    follow: true,
     armor: wornArmorCategory,
   },
   pf1: {

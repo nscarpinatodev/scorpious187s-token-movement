@@ -48,9 +48,15 @@ It also reads Foundry's settings rather than assuming them. The diagonal rule is
 
 ## While you drag
 
-When a drag starts, the overlay shows everything the token could reach, and for a plain drag that is what it goes on showing until you let go. Wherever the pointer goes, Foundry plans the route there afresh from the start, so a space's colour always says what it costs to drag the token to it: back towards the start is a short move again, and is coloured as one.
+When a drag starts, the overlay shows everything the token could reach. What it does next is yours to choose, with **Range while dragging**, and left alone it suits the game system.
 
-Dropping a waypoint fixes the route up to it, and the overlay follows:
+**It stays where the token was picked up.** This is how it is everywhere but Pathfinder and Starfinder 2e. For a plain drag the range you saw at pick-up is what it goes on showing until you let go. Wherever the pointer goes, Foundry plans the route there afresh from the start, so a space's colour always says what it costs to drag the token to it: back towards the start is a short move again, and is coloured as one.
+
+**It follows the pointer.** This is how it is in Pathfinder and Starfinder 2e, where each band is an action. With every space the pointer crosses, the range re-centres on it and shrinks by what the route so far has cost: Stride 25 ft of a 20 ft Speed and what is round the pointer is the 15 ft left of the second action, then the third. The spaces the route has put out of reach are dimmed. Drag back towards the start and the range grows again. A space behind the pointer is coloured as a move on from the pointer, not as the short drag it would be, which is the price of counting this way.
+
+![Pathfinder 2e: a 20 ft creature dragged 25 ft. Round the pointer is what is left of its second action in yellow and its third in red; the dark tiles are out of reach from there](docs/screenshots/16-pf2e-follow.jpg)
+
+Either way, dropping a waypoint fixes the route up to it, and the overlay follows:
 
 - It re-centres on the waypoint and shows what the movement left after it can still reach, in the same band colours. A band the route has used up drops out.
 - Spaces that were reachable when the drag began but are not any more are dimmed, so you can see what the route so far has cost.
@@ -216,7 +222,7 @@ In combat, the range shrinks by what the token has already moved this turn, usin
 
 ## Settings
 
-Per user: find a way round (pathfinding) on or off, animation style (hop, glide, or Foundry default), lift height and zoom, step sounds on or off, their volume (they play on Foundry's Interface audio channel), which footsteps you hear (matched to each token, one armor class for everyone, or the original tap) and whether big creatures sound big, whether to show reachable spaces, range style (tiles or flat), animate the range, light up the route, colour scheme, band colours and opacity.
+Per user: find a way round (pathfinding) on or off, animation style (hop, glide, or Foundry default), lift height and zoom, step sounds on or off, their volume (they play on Foundry's Interface audio channel), which footsteps you hear (matched to each token, one armor class for everyone, or the original tap) and whether big creatures sound big, whether to show reachable spaces, range style (tiles or flat), range while dragging (suit the game system, follow the pointer, or stay where the token was picked up), animate the range, light up the route, colour scheme, band colours and opacity.
 
 Per world: walk speed (how fast tokens travel, in spaces per second; Foundry's own is 6), custom step sound, speed data path and unit, fallback speed, range bands (for example `1, 2, 3`), subtract movement already used, only show in combat, and the largest range to draw.
 
