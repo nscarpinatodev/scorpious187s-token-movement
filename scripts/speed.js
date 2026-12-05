@@ -9,7 +9,7 @@ import { log } from './logger.js';
 import { SYSTEM_PRESETS, DEFAULT_BANDS, parseBands, resolveSpeed } from './systems.js';
 import { hudBandColors } from './theme.js';
 import { shadeOf, SHADE_COUNT } from './shapes.js';
-import { moverOf } from './mounts.js';
+import { moverOf, carriesCombatant } from './mounts.js';
 
 /** How a system's own band colours compare with the opacity setting, in the tiles look. */
 const SYSTEM_FADE = 1.2;
@@ -65,10 +65,13 @@ export function rangeFollowsDrag() {
   return !!SYSTEM_PRESETS[game.system.id]?.follow;
 }
 
-/** Is this token taking part in a combat that has begun? */
+/**
+ * Is this token taking part in a combat that has begun? On its own account,
+ * or as the mount of someone who is: a mount moves on its rider's turn.
+ */
 export function inActiveCombat(token) {
   const combat = token.combatant?.combat ?? null;
-  return !!combat?.started;
+  return !!combat?.started || carriesCombatant(token.document);
 }
 
 /**

@@ -503,6 +503,59 @@ check('Fallout: a zone for everyone, and armor from what is worn', () => {
   assert(armorCategory(preset.armor(null)) === null, 'no actor');
 });
 
+const { installMountHistory } = await import(pathToFileURL(join(root, 'scripts/history.js')));
+const { carriesCombatant } = await import(pathToFileURL(join(root, 'scripts/mounts.js')));
+check('a mount keeps a history of what it moves on its rider\'s turn', () => {
+  const saved = { game: globalThis.game, CONFIG: globalThis.CONFIG };
+  const rider = (started) => ({ combatant: started === null ? null : { combat: { started } } });
+  let riders = [];
+  const mounting = { active: true, api: { allRiders: () => riders } };
+  globalThis.game = { modules: { get: (id) => (id === 'scorpious187s-token-mounting' ? mounting : null) } };
+  try {
+    const mount = {};
+    riders = [];
+    assert(!carriesCombatant(mount), 'nobody on it');
+    riders = [rider(null)];
+    assert(!carriesCombatant(mount), 'a rider who is in no combat');
+    riders = [rider(false)];
+    assert(!carriesCombatant(mount), 'a rider whose combat has not begun');
+    riders = [rider(null), rider(true)];
+    assert(carriesCombatant(mount), 'a rider whose combat has begun, in any seat');
+    mounting.active = false;
+    assert(!carriesCombatant(mount), 'without Token Mounting there is nobody to ask');
+    mounting.active = true;
+    assert(!carriesCombatant(null), 'no token');
+
+    // The token document's own answer is asked first and kept when it is yes.
+    let own = false;
+    class Document { _shouldRecordMovementHistory() { return own; } }
+    globalThis.CONFIG = { Token: { documentClass: Document } };
+    installMountHistory();
+    const once = Document.prototype._shouldRecordMovementHistory;
+    installMountHistory();
+    assert(Document.prototype._shouldRecordMovementHistory === once, 'installed once, however often it is asked for');
+    const document = new Document();
+    riders = [rider(true)];
+    assert(document._shouldRecordMovementHistory() === true, 'a mount carrying a combatant records');
+    riders = [];
+    assert(document._shouldRecordMovementHistory() === false, 'a token carrying nobody does not');
+    own = true;
+    assert(document._shouldRecordMovementHistory() === true, 'a combatant records, as core has it');
+    // A mount that throws when asked is not a reason to lose the move.
+    own = false;
+    mounting.api.allRiders = () => { throw new Error('not ready'); };
+    const report = console.error;
+    console.error = () => {}; // the failure is reported once, as it should be; not wanted in this output
+    try {
+      assert(document._shouldRecordMovementHistory() === false, 'a failure to ask is a no');
+    } finally {
+      console.error = report;
+    }
+  } finally {
+    globalThis.game = saved.game; globalThis.CONFIG = saved.CONFIG;
+  }
+});
+
 /* ---------------- 3. Reachability ---------------- */
 
 const { runToEnd, makeStepMetric, boundaryEdges, boundaryLoops, summarisePath, runRoute, turningPoints, priceCells, fixedIndex } = await import(pathToFileURL(join(root, 'scripts/reachability.js')));

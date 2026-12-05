@@ -16,6 +16,7 @@ import { hasWings } from './creatures.js';
 import { registerTokenConfig } from './token-config.js';
 import { SYSTEM_PRESETS } from './systems.js';
 import { registerFollow } from './follow.js';
+import { installMountHistory, registerMountHistory } from './history.js';
 import { registerTeleport, teleportTokens } from './teleport.js';
 import { forgetRoutes } from './pathfinding.js';
 import { HUD_ATTRIBUTES } from './theme.js';
@@ -41,6 +42,7 @@ Hooks.once('init', () => {
   });
 
   registerFollow();
+  registerMountHistory();
   registerTeleport();
   registerTokenConfig();
   onSoundSettingChange(() => {
@@ -96,6 +98,7 @@ Hooks.once('init', () => {
 Hooks.once('setup', () => {
   installTokenMixin();
   installRulerMixin();
+  installMountHistory();
   applyWalkSpeed();
 });
 

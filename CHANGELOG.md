@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1 (unreleased)
+
+- A mount keeps its movement history on its rider's turn. Foundry only keeps one for tokens that are in the combat, and with Token Mounting it is usually the rider who is in it, not the mount, though the mount is what moves. So nothing was kept: the range of a mounted character was back to full after every move, the ruler started counting again from nothing, and the turn left no trail. A mount carrying someone who is in a combat now keeps its history as a combatant does, and has it wiped when a turn starts.
+
 ## 0.3.0
 
 Scenes with no grid.

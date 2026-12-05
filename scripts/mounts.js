@@ -7,6 +7,9 @@
  *  - whose movement a drag spends. The rider in the first seat steers: their
  *    drag is turned into a move of the mount, so the range to show is the
  *    mount's. A passenger cannot move at all until they dismount.
+ *  - whose turn a mount moves on. A mount carrying someone who is in a
+ *    combat is moving on their turn, though it is not in the combat itself
+ *    (see history.js).
  *  - who rises and falls together. A rider is drawn on top of its mount, so
  *    when the mount hops the rider has to go up with it.
  *  - what is not a journey. A rider carried along is moved with an action of
@@ -22,6 +25,24 @@ const MOUNTING_ID = 'scorpious187s-token-mounting';
 function mounting() {
   const module = globalThis.game?.modules?.get(MOUNTING_ID);
   return module?.active ? (module.api ?? null) : null;
+}
+
+/** Is Scorpious187's Token Mounting there to ask? */
+export function mountingActive() {
+  return !!mounting();
+}
+
+/**
+ * Is this token carrying someone who is in a combat that has begun? Then it
+ * is moving on their turn, and its movement is part of that turn.
+ * @param {TokenDocument} document
+ * @returns {boolean}
+ */
+export function carriesCombatant(document) {
+  const api = mounting();
+  if (!api || !document) return false;
+  const riders = api.allRiders?.(document) ?? api.getRiders?.(document) ?? [];
+  return riders.some((rider) => !!rider?.combatant?.combat?.started);
 }
 
 /**

@@ -169,6 +169,7 @@ The pointer has to be over the map. Over a sidebar or a window the key says so a
 [Scorpious187's Token Mounting](https://github.com/nscarpinatodev/scorpious187s-token-mounting) puts tokens on other tokens. When it is active (0.6.0 or later for all of this):
 
 - **Dragging the rider who steers is dragging the mount.** Token Mounting hands the drag to the mount, so the range, the route and the cost you see are the mount's own: its speed, what it has left this turn, a route planned for a token of its size.
+- **A mount moves on its rider's turn.** Foundry keeps a history of a turn's movement only for tokens that are in the combat, and a mount usually is not: its rider is. So a mount carrying someone who is in a combat keeps its history as though it were in it too. The range shrinks by what the mount has already moved this turn, the ruler carries on counting from it, the turn's trail is drawn, and it is wiped when a turn starts, as a combatant's is.
 - **A passenger gets no range.** They go nowhere until they dismount, so their drag is left to Foundry's own ruler.
 - **Riders rise and fall with the mount.** When the mount hops, whoever is on it goes up with it. Only the mount makes footsteps, and they are the mount's: hoofbeats under a rider on a horse, power armor under someone in a suit of it.
 - **Being carried leaves no trail.** A rider's trail shows only what it walked itself.
