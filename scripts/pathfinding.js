@@ -47,6 +47,9 @@ import { findRoute, priceCells, turningPoints } from './reachability.js';
 import { diagonalsThisTurn } from './speed.js';
 import { route as openRoute } from './gridless.js';
 import { makeGround } from './gridless-canvas.js';
+import { doorsAsked } from './doors.js';
+import { noteRoutePlan } from './stops.js';
+import { barrierOn, passageKey } from './barrier.js';
 
 /** Longest a search may run before it is put off to later frames, in ms. */
 const SYNC_BUDGET_MS = 30;
@@ -84,9 +87,10 @@ export function forgetRoutes() {
 }
 
 function navigatorFor(token, from, action, options) {
+  const doors = doorsAsked();
   const key = [
     token.document.uuid, Math.round(from.x), Math.round(from.y), action, revision,
-    JSON.stringify(options.constrainOptions ?? null),
+    JSON.stringify(options.constrainOptions ?? null), doors, barrierOn(), passageKey(token),
   ].join('|');
   const now = performance.now();
   let entry = kept.get(key);
@@ -100,6 +104,8 @@ function navigatorFor(token, from, action, options) {
         from,
         constrainOptions: options.constrainOptions,
         measureOptions: options.measureOptions,
+        terrainOptions: options.terrainOptions,
+        doors,
       }),
     };
     kept.set(key, entry);
@@ -166,9 +172,12 @@ function plannable(from, to) {
  * @param {boolean} how.reached      Does the straight leg get there?
  * @param {boolean} how.search       May a route other than the straight one be looked for?
  * @param {number} how.parity        Diagonal steps taken before this leg, odd or even
- * @returns {Generator<void, {corners: object[], diagonals: number}|null>}
+ * @returns {Generator<void, {corners: object[], diagonals: number, door?: WallDocument[], stop?: object}|null>}
  *   Waypoints to insert between the two and the diagonal steps the leg takes,
- *   or null to leave the leg as it is.
+ *   or null to leave the leg as it is. If the leg goes through a closed door
+ *   the user could open, `door` is that door, the corners are those on the way
+ *   to it and `stop` is the space before it, where the route is to end.
+ *   Likewise `foes` when the leg is cut short at an enemy it cannot go round.
  */
 function* planLeg(token, from, to, options, { reached, search, parity }) {
   if (!plannable(from, to)) return null;
@@ -178,7 +187,7 @@ function* planLeg(token, from, to, options, { reached, search, parity }) {
 
   const grid = navigator.grid;
   const unit = grid.distance;
-  const rules = { unit, step: navigator.step, edge: navigator.edge, startParity: parity };
+  const rules = { unit, step: navigator.step, edge: navigator.edge, surcharge: navigator.surcharge, startParity: parity };
   // Which way a step goes, by where it leads on the map: on a hex grid the
   // same direction changes the offset differently on odd and even rows.
   const direction = (a, b) => {
@@ -212,25 +221,77 @@ function* planLeg(token, from, to, options, { reached, search, parity }) {
       neighbors: navigator.neighbors,
       step: navigator.step,
       edge: navigator.edge,
+      surcharge: navigator.surcharge,
       heuristic: makeHeuristic(grid, goal),
       startParity: parity,
       direction,
     });
   }
 
-  const cells = route?.cells ?? (walkable ? straight.cells : null);
+  let cells = route?.cells ?? (walkable ? straight.cells : null);
+
+  // Nothing gets there, and an enemy is part of why (see barrier.js). Then
+  // the route goes as near as it can: the way there would be with the enemy
+  // gone, as far as the space in front of it.
+  let upToFoes = false;
+  if (!cells && navigator.barsSteps()) {
+    const through = { ...rules, edge: navigator.edgeThrough };
+    let near = null;
+    if (search) {
+      near = (yield* findRoute({
+        start: navigator.start,
+        goal,
+        unit,
+        maxCost: (setting(SETTINGS.maxSpaces) ?? 30) * unit * 2,
+        neighbors: navigator.neighbors,
+        step: navigator.step,
+        edge: navigator.edgeThrough,
+        surcharge: navigator.surcharge,
+        heuristic: makeHeuristic(grid, goal),
+        startParity: parity,
+        direction,
+      }))?.cells ?? null;
+    }
+    near ??= (straight && Number.isFinite(priceCells(straight.cells, through).cost)) ? straight.cells : null;
+    cells = near;
+    upToFoes = !!near;
+  }
   if (!cells) return null;
 
-  // Only the corners matter: between two corners the route is a straight run
-  // of identical steps, which is exactly the line core will draw.
-  const corners = turningPoints(cells, direction).map((cell) => ({
+  const waypointAt = (cell) => ({
     ...to,
     ...navigator.positionOf(cell),
     snapped: true,
     explicit: false,
     checkpoint: false,
     intermediate: false,
-  }));
+  });
+
+  // A route may have been let through a closed door (see doors.js). The token
+  // can only be taken as far as the door, so the route handed on ends in the
+  // space before it, and the door is passed back to be asked about there.
+  // (Ending the route there, and not at the far side for core to cut short,
+  // is what leaves the token standing squarely in that space.)
+  // The same goes for an enemy that cannot be got round: the route ends in
+  // the space in front of it, and there is nothing to ask.
+  for (let n = 1; n < cells.length; n++) {
+    const door = navigator.doorAt(cells[n - 1], cells[n]);
+    const foes = (!door && upToFoes) ? navigator.foesAt(cells[n - 1], cells[n]) : null;
+    if (!door && !foes) continue;
+    const walked = cells.slice(0, n);
+    return {
+      corners: turningPoints(walked, direction).map(waypointAt),
+      diagonals: priceCells(walked, rules).diagonals,
+      door,
+      foes,
+      // Null if it is the very first step: the token is there already.
+      stop: (n > 1) ? waypointAt(cells[n - 1]) : null,
+    };
+  }
+
+  // Only the corners matter: between two corners the route is a straight run
+  // of identical steps, which is exactly the line core will draw.
+  const corners = turningPoints(cells, direction).map(waypointAt);
   return { corners, diagonals: route ? priceCells(cells, rules).diagonals : straight.diagonals };
 }
 
@@ -241,8 +302,9 @@ function* planLeg(token, from, to, options, { reached, search, parity }) {
  * @param {object} options        As passed to findMovementPath
  * @param {(waypoints: object[], options: object) => object} findBelow
  * @param {boolean} search        May routes other than the straight one be looked for?
- * @returns {Generator<void, object[]|null>} The route, or null to keep the
- *   straight one.
+ * @returns {Generator<void, {path: object[], stopped: boolean}|null>} The
+ *   route, and whether it was ended short of where it was going on purpose
+ *   (at a door, or an enemy); or null to keep the straight one.
  */
 function* plan(token, full, options, findBelow, search) {
   const quick = { ...options, delay: 0 };
@@ -250,6 +312,9 @@ function* plan(token, full, options, findBelow, search) {
   const expanded = [full[0]];
   let parity = canvas.grid.isSquare ? diagonalsThisTurn(token) % 2 : 0;
   let changed = false;
+  let door = null;
+  let foes = null;
+  let stopped = false;
   for (let n = 1; n < full.length; n++) {
     const from = full[n - 1];
     const to = full[n];
@@ -266,6 +331,18 @@ function* plan(token, full, options, findBelow, search) {
       expanded.push(...full.slice(n));
       break;
     }
+    if (leg?.door || leg?.foes) {
+      // As far as the door, or the enemy, and no further. What is left of the
+      // route core shows as out of reach. Past a door it is gone on with once
+      // the door is open.
+      door = leg.door ?? null;
+      foes = door ? null : (leg.foes ?? null);
+      expanded.push(...leg.corners);
+      if (leg.stop) expanded.push(leg.stop);
+      changed = true;
+      stopped = true;
+      break;
+    }
     if (leg) {
       parity = (parity + leg.diagonals) % 2;
       if (leg.corners.length) {
@@ -275,11 +352,13 @@ function* plan(token, full, options, findBelow, search) {
     }
     expanded.push(to);
   }
+  noteRoutePlan(token, full.at(-1), { doors: door, foes });
   if (!changed) return null;
 
   // One pass over the whole route, so limits that apply to the route as a
   // whole are applied to the whole route.
-  return findBelow(expanded, quick)?.result ?? null;
+  const path = findBelow(expanded, quick)?.result ?? null;
+  return path ? { path, stopped } : null;
 }
 
 /* -------------------------------------------- */
@@ -303,7 +382,7 @@ function groundFor(token, from, action, options) {
     for (const [other, { used }] of kept) if (now - used >= NAVIGATOR_TTL_MS) kept.delete(other);
     kept.delete(key);
     if (kept.size >= NAVIGATORS_KEPT) kept.delete(kept.keys().next().value);
-    const ground = makeGround(token, { action, from, constrainOptions: options.constrainOptions });
+    const ground = makeGround(token, { action, from, constrainOptions: options.constrainOptions, doors: doorsAsked() });
     entry = { ground, corners: null };
     kept.set(key, entry);
   }
@@ -313,7 +392,8 @@ function groundFor(token, from, action, options) {
 
 /**
  * Plan one leg on a scene with no grid: the corners to turn at to get round
- * what stops the straight line, or null if there is no way round.
+ * what stops the straight line, and the first door the way goes through if
+ * it goes through one; or null if there is no way.
  */
 function planOpenLeg(token, from, to, options) {
   if (!plannable(from, to)) return null;
@@ -341,14 +421,22 @@ function planOpenLeg(token, from, to, options) {
   while (!step.done && (performance.now() - started < SYNC_BUDGET_MS));
   if (!step.done || !step.value) return null;
 
-  return step.value.corners.map((corner) => ({
-    ...to,
-    ...ground.positionOf(corner),
-    snapped: false,
-    explicit: false,
-    checkpoint: false,
-    intermediate: false,
-  }));
+  // The first leg that was let through a closed door, if any (see doors.js).
+  const points = [start, ...step.value.corners, goal];
+  let door = null;
+  for (let n = 1; (n < points.length) && !door; n++) door = ground.doorsOn(points[n - 1], points[n]);
+
+  return {
+    door,
+    corners: step.value.corners.map((corner) => ({
+      ...to,
+      ...ground.positionOf(corner),
+      snapped: false,
+      explicit: false,
+      checkpoint: false,
+      intermediate: false,
+    })),
+  };
 }
 
 /**
@@ -363,6 +451,7 @@ function routeOpenGround(token, waypoints, options, direct, findBelow) {
 
   const given = complete(token, waypoints);
   const destination = given.at(-1);
+  noteRoutePlan(token, destination);
   const end = direct.result.at(-1);
   if (end && sameSpot(end, destination)) return direct;
 
@@ -370,24 +459,27 @@ function routeOpenGround(token, waypoints, options, direct, findBelow) {
   const quick = { ...options, delay: 0 };
   const expanded = [given[0]];
   let changed = false;
+  let door = null;
   for (let n = 1; n < given.length; n++) {
     const from = given[n - 1];
     const to = given[n];
     const legEnd = findBelow([from, to], quick)?.result?.at(-1);
     if (!(legEnd && sameSpot(legEnd, to))) {
-      const corners = planOpenLeg(token, from, to, options);
-      if (!corners) {
+      const leg = planOpenLeg(token, from, to, options);
+      if (!leg) {
         // No way round this leg. Hand the rest over as it was.
         expanded.push(...given.slice(n));
         break;
       }
-      if (corners.length) {
-        expanded.push(...corners);
+      door ??= leg.door ?? null;
+      if (leg.corners.length) {
+        expanded.push(...leg.corners);
         changed = true;
       }
     }
     expanded.push(to);
   }
+  noteRoutePlan(token, destination, { doors: door });
   if (!changed) return direct;
 
   const path = findBelow(expanded, quick)?.result;
@@ -418,6 +510,7 @@ export function routeAround(token, waypoints, options, direct, findBelow) {
 
   const given = complete(token, waypoints);
   const destination = given.at(-1);
+  noteRoutePlan(token, destination);
   const end = direct.result.at(-1);
   const arrives = !!end && sameSpot(end, destination);
 
@@ -429,10 +522,12 @@ export function routeAround(token, waypoints, options, direct, findBelow) {
 
   const started = performance.now();
   const work = plan(token, full, options, findBelow, search);
-  const finish = (path, how) => {
-    // Never trade a route that arrives for one that does not.
+  const finish = (planned, how) => {
+    let path = planned?.path ?? null;
+    // Never trade a route that arrives for one that does not, unless stopping
+    // short is the point: core will walk a token through an enemy.
     const last = path?.at(-1);
-    if (path && arrives && !(last && sameSpot(last, destination))) path = null;
+    if (path && arrives && !planned.stopped && !(last && sameSpot(last, destination))) path = null;
     if (!arrives || path) {
       log.debug(`pathfinding: ${path ? 'route planned' : 'no way round'} in `
         + `${(performance.now() - started).toFixed(1)} ms (${how})`);

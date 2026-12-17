@@ -21,6 +21,7 @@
 
 import { guarded } from './logger.js';
 import { wallCorners, circlePoints } from './gridless.js';
+import { doorsBetween } from './doors.js';
 
 /** How far off the end of a wall a route turns, as a fraction of a space. */
 const CLEARANCE = 0.08;
@@ -45,9 +46,11 @@ const SCALE = 4;
  * @param {string} config.action                    Movement action being planned
  * @param {{x: number, y: number}} [config.from]    A token position to start from instead of where it stands
  * @param {object} [config.constrainOptions]        Defaults to the token's drag options
+ * @param {boolean} [config.doors=false]            Let a straight leg go through a closed door
+ *   the user could open (see doors.js). For planning a route, never for a range.
  * @returns {Ground}
  */
-export function makeGround(token, { action, from = null, constrainOptions = null }) {
+export function makeGround(token, { action, from = null, constrainOptions = null, doors = false }) {
   const grid = canvas.grid;
   const document = token.document;
   const source = from ?? document._source;
@@ -107,6 +110,9 @@ export function makeGround(token, { action, from = null, constrainOptions = null
   const wallsFirst = !!wallType && !previewed && !constrain.ignoreWalls;
   const coreOnly = wallsFirst && (token.constrainMovementPath === foundry.canvas.placeables.Token.prototype.constrainMovementPath);
 
+  // Legs that are only stopped by a door the user could open, and the doors.
+  const doorways = new Map();
+
   const answers = new Map();
   const sees = (a, b) => {
     const origin = positionOf(a);
@@ -125,6 +131,13 @@ export function makeGround(token, { action, from = null, constrainOptions = null
         // Anything short of arriving exactly is a wall in the way (see navigation.js).
         answer = !!end && (path.length >= 2) && (end.x === destination.x) && (end.y === destination.y);
       }
+      if (!answer && doors) {
+        const through = guarded('door leg', () => doorsBetween(token, a, b, wallType || 'move'), null);
+        if (through) {
+          doorways.set(key, through);
+          answer = true;
+        }
+      }
       answers.set(key, answer);
     }
     return answer;
@@ -139,7 +152,14 @@ export function makeGround(token, { action, from = null, constrainOptions = null
     return (points?.length >= 6) ? points : null;
   };
 
-  return { centre, perUnit: grid.size / grid.distance, positionOf, corners, sees, view };
+  /** The doors a straight leg goes through, if it is one that was let through a door. */
+  const doorsOn = (a, b) => {
+    const origin = positionOf(a);
+    const destination = positionOf(b);
+    return doorways.get(`${origin.x},${origin.y}>${destination.x},${destination.y}`) ?? null;
+  };
+
+  return { centre, perUnit: grid.size / grid.distance, positionOf, corners, sees, view, doorsOn };
 }
 
 /* -------------------------------------------- */

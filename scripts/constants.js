@@ -7,6 +7,10 @@ export const SETTINGS = Object.freeze({
   liftHeight: 'liftHeight',
   liftScale: 'liftScale',
   pathfinding: 'pathfinding',
+  doorPrompt: 'doorPrompt',
+  enemyBarrier: 'enemyBarrier',
+  tumblePrompt: 'tumblePrompt',
+  conditions: 'conditions',
   rangeOverlay: 'rangeOverlay',
   overlayStyle: 'overlayStyle',
   dragRange: 'dragRange',
@@ -87,6 +91,12 @@ export const FLAGS = Object.freeze({
   armor: 'armor',
   /** One of FLIGHT_CLASSES: what this token sounds like in the air, whatever it is. */
   flight: 'flight',
+  /**
+   * Movement written off this turn without being walked: what was left of a
+   * move that an action cut short, and the action itself (see speed.js).
+   * `{combat, round, turn, lost}`; it only counts in the turn it was written in.
+   */
+  spent: 'spent',
 });
 
 /** What a walker is wearing, lightest first. Each has its own step sounds. */

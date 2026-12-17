@@ -558,7 +558,7 @@ check('a mount keeps a history of what it moves on its rider\'s turn', () => {
 
 /* ---------------- 3. Reachability ---------------- */
 
-const { runToEnd, makeStepMetric, boundaryEdges, boundaryLoops, summarisePath, runRoute, turningPoints, priceCells, fixedIndex } = await import(pathToFileURL(join(root, 'scripts/reachability.js')));
+const { runToEnd, makeStepMetric, boundaryEdges, boundaryLoops, summarisePath, runRoute, turningPoints, priceCells, fixedIndex, affinePrice } = await import(pathToFileURL(join(root, 'scripts/reachability.js')));
 
 check('only the waypoints a user has dropped fix a route', () => {
   // As core lays a found path out: the start, the spaces between, and the
@@ -702,11 +702,12 @@ check('a step is in the band its distance falls in', () => {
 check('three-action systems have their own band colours', () => {
   for (const id of ['pf2e', 'sf2e']) {
     const preset = SYSTEM_PRESETS[id];
-    assert(preset.colors?.length === preset.bands.length, `${id}: one colour per Stride`);
-    const [green, yellow, red] = preset.colors.map((color) => [(color >> 16) & 0xff, (color >> 8) & 0xff, color & 0xff]);
+    assert(preset.colors?.length === preset.bands.length + 1, `${id}: one colour per Stride, and one for a quickened creature's fourth`);
+    const [green, yellow, red, blue] = preset.colors.map((color) => [(color >> 16) & 0xff, (color >> 8) & 0xff, color & 0xff]);
     assert((green[1] > green[0]) && (green[1] > green[2]), `${id}: first Stride is green`);
     assert((yellow[0] > 200) && (yellow[1] > 180) && (yellow[2] < 120), `${id}: second Stride is yellow`);
     assert((red[0] > red[1] * 2) && (red[0] > red[2] * 2), `${id}: third Stride is red`);
+    assert((blue[2] > blue[0] * 2) && (blue[2] > blue[1]), `${id}: a fourth action is blue`);
   }
   assert(!SYSTEM_PRESETS.dnd5e.colors, 'D&D is left to the HUD');
 });
@@ -980,6 +981,61 @@ if (!foundry) {
     assert(route.cells.every((cell) => !inside(cell)), 'it stays out of the space');
     assert(route.cells.length === 12, `no more steps than the straight route: ${route.cells.length - 1}`);
     assert(routeOn(grid, start, goal, { edge, maxCost: 60 - 0.005 }) === null, 'nothing cheaper than the cheapest');
+  });
+
+  check('hard going is told apart: so many times the distance, or so much on top', () => {
+    const same = (a, b) => close(a.times, b.times) && close(a.plus, b.plus);
+    const never = () => { throw new Error('open ground is not measured twice'); };
+    assert(same(affinePrice(5, 5, never), { times: 1, plus: 0 }), 'open ground');
+    assert(same(affinePrice(0, 0, never), { times: 1, plus: 0 }), 'no distance at all');
+    assert(affinePrice(5, Infinity, never).times === Infinity, 'ground that cannot be crossed');
+    // Core and D&D 5e: twice the distance.
+    assert(same(affinePrice(5, 10, () => 20), { times: 2, plus: 0 }), 'doubled');
+    assert(same(affinePrice(10, 30, () => 60), { times: 3, plus: 0 }), 'tripled, on a dear diagonal');
+    assert(same(affinePrice(5, 2.5, () => 5), { times: 0.5, plus: 0 }), 'easy going');
+    // Pathfinder 2e: 5 ft more for each space, 10 ft more where it is worse.
+    assert(same(affinePrice(5, 10, () => 15), { times: 1, plus: 5 }), '5 ft more');
+    assert(same(affinePrice(10, 15, () => 25), { times: 1, plus: 5 }), '5 ft more, on a dear diagonal');
+    assert(same(affinePrice(5, 15, () => 20), { times: 1, plus: 10 }), '10 ft more');
+    // Crawling there: everything doubled.
+    assert(same(affinePrice(5, 20, () => 30), { times: 2, plus: 10 }), 'both at once');
+    // A price that is neither kind is kept as it was measured.
+    assert(same(affinePrice(5, 10, () => NaN), { times: 2, plus: 0 }), 'cannot be measured twice');
+    assert(same(affinePrice(5, 10, () => 10), { times: 2, plus: 0 }), 'the same however long');
+    assert(same(affinePrice(5, 0, () => 0), { times: 0, plus: 0 }), 'free');
+  });
+
+  check('ground that costs so much more a space is priced the same by range, route and straight line', () => {
+    const grid = new SquareGrid({ size: 100, distance: 5, diagonals: DIAGONALS.ALTERNATING_1 });
+    // A patch two spaces wide where every space entered costs 5 ft more.
+    const inside = (cell) => (cell.i >= 7) && (cell.i <= 8) && (cell.j >= 9) && (cell.j <= 10);
+    const surcharge = (_from, to) => (inside(to) ? 5 : 0);
+    const start = { i: 6, j: 12 };
+    const goal = { i: 8, j: 1 };
+    const rules = { unit: grid.distance, step: makeStepMetric(grid, DIAGONALS), edge: () => 1, surcharge };
+    // The straight line goes into one space of it, by a straight step.
+    const straight = priceCells(grid.getDirectPath([start, goal]), rules);
+    assert((straight.cost === 65) && (straight.open === 60), `the straight route crosses it: ${JSON.stringify(straight)}`);
+    // Into it by a dear diagonal: 10 ft and 5 more, not 20.
+    const corner = priceCells([{ i: 5, j: 12 }, { i: 6, j: 11 }, { i: 7, j: 10 }], rules);
+    assert(corner.cost === 20, `two diagonals, the second into the patch: ${corner.cost}`);
+    const doubled = priceCells([{ i: 5, j: 12 }, { i: 6, j: 11 }, { i: 7, j: 10 }], { ...rules, surcharge: null, edge: (_from, to) => (inside(to) ? 2 : 1) });
+    assert(doubled.cost === 25, `the same with the ground doubled: ${doubled.cost}`);
+    // The route search goes round, and agrees with the range search about what each space costs.
+    const route = routeOn(grid, start, goal, { surcharge, maxCost: straight.cost - 0.005 });
+    assert(route && (route.cost === 60) && route.cells.every((cell) => !inside(cell)), `route ${route?.cost}`);
+    const reached = runToEnd({
+      start, maxCost: 80, unit: grid.distance, neighbors: (offset) => grid.getAdjacentOffsets(offset),
+      step: rules.step, edge: rules.edge, surcharge,
+    });
+    assert(close(reached.get('7,10').cost, 15), `a diagonal and a step into the patch: ${reached.get('7,10').cost}`);
+    assert(close(reached.get('8,10').cost, 20), `two diagonals, the dear one into the patch: ${reached.get('8,10').cost}`);
+    for (const to of [{ i: 8, j: 9 }, { i: 7, j: 9 }, { i: 9, j: 8 }]) {
+      const found = routeOn(grid, start, to, { surcharge });
+      assert(found && close(found.cost, reached.get(`${to.i},${to.j}`).cost), `to ${to.i},${to.j}: route ${found?.cost}, range ${reached.get(`${to.i},${to.j}`).cost}`);
+    }
+    // A step that is not allowed costs nothing on top: it is still not allowed.
+    assert(priceCells([start, { i: 6, j: 11 }], { ...rules, edge: () => Infinity, surcharge: () => 5 }).cost === Infinity, 'a wall is a wall');
   });
 
   check('of routes that cost the same, the shortest and straightest is taken', () => {
@@ -1272,6 +1328,171 @@ const { wallCorners, reach, route: openRoute, circlePoints } = await import(path
     assert(small.length === 48, 'never fewer than 24 pieces');
     assert(big.length === 360, 'never more than 180');
     for (let n = 0; n < big.length; n += 2) assert(near(Math.hypot(big[n] - 50, big[n + 1] - 50), 100000, 1e-6), 'every point on the rim');
+  });
+}
+
+/* ---------------- Doors ---------------- */
+
+{
+  const { spentAfterAction } = await import(pathToFileURL(join(root, 'scripts/reachability.js')));
+  const systems = await import(pathToFileURL(join(root, 'scripts/systems.js')));
+  const { doorsAmong } = await import(pathToFileURL(join(root, 'scripts/doors.js')));
+
+  check('a wall the user has not seen does not stop a door being asked about', () => {
+    const door = { name: 'door' };
+    const second = { name: 'second door' };
+    const wall = { name: 'wall' };
+    const canOpen = (found) => (found === door) || (found === second);
+    const at = (x, ...walls) => ({ x, y: 0, edges: new Set(walls.map((object) => ({ object }))) });
+    const same = (a, b) => (a?.length === b?.length) && a.every((one, n) => one === b[n]);
+    // Someone who sees everything: a wall behind the door is in the way.
+    assert(same(doorsAmong([at(1, door)], { canOpen }), [door]), 'a door alone');
+    assert(same(doorsAmong([at(1, door), at(2, second)], { canOpen }), [door, second]), 'two doors, in the order met');
+    assert(doorsAmong([at(1, door), at(2, wall)], { canOpen }) === null, 'a wall behind the door');
+    assert(doorsAmong([], { canOpen }) === null && doorsAmong(null, { canOpen }) === null, 'nothing in the way');
+    // A player who has seen as far as the door and no further.
+    const known = (hit) => hit.x <= 1;
+    assert(same(doorsAmong([at(1, door), at(2, wall)], { canOpen, known }), [door]), 'an unseen wall behind the door is left out');
+    assert(same(doorsAmong([at(1, door), at(2, second)], { canOpen, known }), [door]), 'and so is an unseen door');
+    assert(doorsAmong([at(1, wall), at(2, door)], { canOpen, known }) === null, 'a wall they have seen is still a wall');
+    assert(doorsAmong([at(1, door, wall)], { canOpen, known }) === null, 'and so is one that meets the door where they can see');
+    assert(doorsAmong([at(2, door)], { canOpen, known }) === null, 'a door they have not seen is not asked about');
+  });
+
+  check('an action taken on the way ends the move and costs a band', () => {
+    const strides = [20, 40, 60];
+    // Ten feet into the first Stride: that Stride is over, the action is the second, one is left.
+    assert(spentAfterAction(10, strides) === 40, 'part of a Stride counts as the whole of it');
+    // Not moved yet: only the action is spent.
+    assert(spentAfterAction(0, strides) === 20, 'an action from a standing start costs one band');
+    // A whole Stride walked exactly: nothing of it is lost, the action is the second.
+    assert(spentAfterAction(20, strides) === 40, 'a Stride walked to its end loses nothing');
+    // Into the second Stride: both are over and the action is the third.
+    assert(spentAfterAction(25, strides) === 60, 'two Strides and the action make the turn');
+    // Into the third: there is no fourth to spend, and nothing is given back.
+    assert(spentAfterAction(45, strides) === 60, 'never past the last band');
+    assert(spentAfterAction(70, strides) === 70, 'never less than was moved');
+    // A second door in the same turn counts from what the first left.
+    assert(spentAfterAction(spentAfterAction(10, strides) + 5, strides) === 60, 'a second action after moving on');
+    assert(spentAfterAction(15, []) === 15, 'no bands, nothing to write off');
+  });
+
+  check('only the three-action systems make a door an action', () => {
+    const presets = systems.SYSTEM_PRESETS;
+    assert(presets.pf2e.doorAction === true && presets.sf2e.doorAction === true, 'Pathfinder and Starfinder 2e');
+    for (const [id, preset] of Object.entries(presets)) {
+      if (!['pf2e', 'sf2e'].includes(id)) assert(!preset.doorAction, `${id} does not`);
+    }
+  });
+}
+
+/* ---------------- Conditions and enemies ---------------- */
+
+{
+  const systems = await import(pathToFileURL(join(root, 'scripts/systems.js')));
+  const { actionsFromConditions, bandsForActions, passesBySize, resolveSpeed } = systems;
+
+  check('conditions change how many actions a creature has', () => {
+    assert(actionsFromConditions({}) === 3, 'three as a rule');
+    assert(actionsFromConditions({ quickened: true }) === 4, 'quickened gives a fourth');
+    assert(actionsFromConditions({ slowed: 1 }) === 2, 'slowed 1 takes one');
+    assert(actionsFromConditions({ slowed: 2, quickened: true }) === 2, 'quickened and slowed 2');
+    assert(actionsFromConditions({ slowed: 1, stunned: 2 }) === 1, 'stunned overrides slowed: the greater, not the sum');
+    assert(actionsFromConditions({ stunned: 5 }) === 0, 'never fewer than none');
+    assert(actionsFromConditions({ held: true, quickened: true }) === 0, 'held where it is: none, whatever else');
+  });
+
+  check('the bands follow the number of actions', () => {
+    assert(JSON.stringify(bandsForActions([1, 2, 3], 2)) === '[1,2]', 'fewer actions, the nearest bands');
+    assert(JSON.stringify(bandsForActions([1, 2, 3], 4)) === '[1,2,3,4]', 'a fourth at the same spacing');
+    assert(JSON.stringify(bandsForActions([1, 2, 3], 3)) === '[1,2,3]', 'three is three');
+    assert(JSON.stringify(bandsForActions([1, 2, 3], 0)) === '[]', 'none');
+    assert(JSON.stringify(bandsForActions([1, 2], null)) === '[1,2]', 'a system that does not count actions is left alone');
+    assert(JSON.stringify(bandsForActions([2], 3)) === '[2,4,6]', 'one band repeats itself');
+  });
+
+  check('a prone creature in the three-action systems crawls', () => {
+    const actor = { system: { movement: { speeds: { land: { value: 25, crawl: 5, step: 5 }, fly: { value: 40 } } } } };
+    for (const id of ['pf2e', 'sf2e']) {
+      const preset = systems.SYSTEM_PRESETS[id];
+      assert(resolveSpeed(actor, 'crawl', preset)?.value === 5, `${id}: crawl is what a Crawl covers`);
+      assert(resolveSpeed(actor, 'crawl', preset)?.action === 'crawl' && preset.covered.includes('crawl'), `${id}: and is known to be ground covered, not a rate`);
+      assert(resolveSpeed({ system: { movement: { speeds: { land: { value: 5, crawl: null } } } } }, 'crawl', preset)?.action === 'walk', `${id}: with no Crawl of its own, the land Speed answers as walking`);
+      assert(resolveSpeed(actor, 'walk', preset)?.value === 25, `${id}: walking is the land Speed`);
+      assert(resolveSpeed(actor, 'fly', preset)?.value === 40, `${id}: flying is its own`);
+      assert(typeof preset.actions === 'function' && preset.actions({}) === null, `${id}: an actor with no conditions to read is left alone`);
+      const slowed = { hasCondition: (slug) => slug === 'slowed', getCondition: () => ({ value: 2 }) };
+      assert(preset.actions(slowed) === 1, `${id}: slowed 2 leaves one action`);
+      const grabbed = { hasCondition: (slug) => slug === 'grabbed', getCondition: () => null };
+      assert(preset.actions(grabbed) === 0, `${id}: grabbed goes nowhere`);
+    }
+  });
+
+  check('who may be moved through in the three-action systems', () => {
+    assert(!passesBySize('med', 'med') && !passesBySize('med', 'lg'), 'the same size, or one apart, is in the way');
+    assert(passesBySize('sm', 'huge'), 'Small past Huge is three sizes');
+    assert(!passesBySize('med', 'huge'), 'two sizes is not enough');
+    assert(passesBySize('med', 'grg') && passesBySize('grg', 'med'), 'three sizes, either way round');
+    assert(passesBySize('tiny', 'med') && passesBySize('tiny', 'tiny'), 'a Tiny creature goes through anyone');
+    assert(!passesBySize('med', 'tiny'), 'but a Medium one not through a Tiny one');
+    assert(!passesBySize('med', undefined), 'an unknown size passes nobody');
+    const barrier = systems.SYSTEM_PRESETS.pf2e.barrier;
+    const foe = { alliance: 'opposition', size: 'med', isDead: false };
+    const hero = { alliance: 'party', size: 'med', isEnemyOf(other) { return this.alliance !== other.alliance; } };
+    assert(barrier.foes(hero, foe) === true && barrier.foes(hero, { alliance: 'party' }) === false, 'enemies are of the other alliance');
+    assert(barrier.foes({}, foe) === null, 'an actor that cannot say is left to token disposition');
+    assert(barrier.passes(hero, { ...foe, isDead: true }) && !barrier.passes(hero, foe), 'the dead can be passed');
+    assert(!systems.SYSTEM_PRESETS.dnd5e.barrier, 'D&D stops a move at an enemy itself');
+  });
+}
+
+/* ---------------- Tumbling through an enemy ---------------- */
+
+{
+  const systems = await import(pathToFileURL(join(root, 'scripts/systems.js')));
+  const { tumbleStart } = await import(pathToFileURL(join(root, 'scripts/reachability.js')));
+  const strides = [25, 50, 75];
+  const same = (got, want) => Object.entries(want).every(([key, value]) => got[key] === value);
+
+  check('a tumble is made with the action in hand if what is left of it is enough', () => {
+    // A Medium enemy from next to it: 10 through, 5 out.
+    assert(same(tumbleStart(0, strides, 15), { from: 0, room: 25, end: 25, fresh: false, fits: true }), 'nothing moved yet');
+    assert(same(tumbleStart(10, strides, 15), { from: 10, room: 15, end: 25, fresh: false, fits: true }), 'ten walked, fifteen left, fifteen needed');
+    assert(same(tumbleStart(25, strides, 15), { from: 25, room: 25, end: 50, fresh: false, fits: true }), 'a whole Stride walked: the next action is the one');
+  });
+
+  check('or with the next, and what was left is given up', () => {
+    assert(same(tumbleStart(15, strides, 15), { from: 25, room: 25, end: 50, fresh: true, fits: true }), 'ten left is not fifteen');
+    assert(same(tumbleStart(40, strides, 25), { from: 50, room: 25, end: 75, fresh: true, fits: true }), 'in the second action, into the third');
+    // An action goes through one enemy. A second needs another action, room or no room.
+    assert(same(tumbleStart(15, strides, 5, true), { from: 25, end: 50, fresh: true, fits: true }), 'this action has tumbled already');
+  });
+
+  check('a Large enemy costs double twice', () => {
+    // Two spaces of its space at 10 each, and 5 to step out: a whole Stride of 25.
+    assert(same(tumbleStart(0, strides, 25), { from: 0, fresh: false, fits: true }), 'from a standing start it can be done');
+    assert(same(tumbleStart(5, strides, 25), { from: 25, fresh: true, fits: true }), 'after one space, only with a new action');
+    assert(same(tumbleStart(0, [20, 40, 60], 25), { fits: false }), 'at Speed 20 it cannot be done at all');
+    // Huge, straight through: 30 and 5.
+    assert(same(tumbleStart(0, strides, 35), { fits: false }), 'three spaces across is more than a Stride of 25');
+  });
+
+  check('with no action left there is nothing to tumble with', () => {
+    assert(same(tumbleStart(60, strides, 20), { from: 60, room: 15, end: 75, fresh: false, fits: false }), 'the last action, and not enough of it');
+    assert(same(tumbleStart(60, strides, 10, true), { fits: false }), 'the last action, and it has tumbled already');
+    assert(same(tumbleStart(75, strides, 15), { from: 75, room: 0, end: 75, fits: false }), 'everything spent');
+    assert(same(tumbleStart(10, [], 15), { room: 0, fits: false }), 'no bands at all');
+  });
+
+  check('only the three-action systems have a Tumble Through', () => {
+    const presets = systems.SYSTEM_PRESETS;
+    assert(typeof presets.pf2e.tumble?.roll === 'function' && typeof presets.sf2e.tumble?.roll === 'function', 'Pathfinder and Starfinder 2e');
+    for (const [id, preset] of Object.entries(presets)) {
+      if (!['pf2e', 'sf2e'].includes(id)) assert(!preset.tumble, `${id} does not`);
+    }
+    assert(systems.tumbleOutcome('success') === 'success' && systems.tumbleOutcome('criticalSuccess') === 'success', 'a critical success is a success');
+    assert(systems.tumbleOutcome('failure') === 'failure' && systems.tumbleOutcome('criticalFailure') === 'failure', 'a critical failure is a failure');
+    assert(systems.tumbleOutcome(null) === null && systems.tumbleOutcome(undefined) === null && systems.tumbleOutcome('x') === null, 'anything else cannot be read');
   });
 }
 

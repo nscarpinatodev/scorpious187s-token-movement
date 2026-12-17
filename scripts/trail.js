@@ -112,12 +112,14 @@ export function updateTrail(token, rulerData, visible) {
 
   // Which band each waypoint falls in. In combat the bands count the whole
   // turn, which is what the trail holds; otherwise just the move under way.
-  const { ranges } = routeBands(token, document.movementAction);
+  // A move cut short by an action (a door opened on the way) wrote off the
+  // rest of its band and one more: the steps after it are that much further on.
+  const { ranges, lossAt } = routeBands(token, document.movementAction);
   const wholeTurn = inActiveCombat(token) && !!setting(SETTINGS.subtractUsed);
   let used = 0;
   const bands = waypoints.map((waypoint, n) => {
     if ((wholeTurn || (n >= everyPassed - everyLive)) && Number.isFinite(waypoint.cost)) used += waypoint.cost;
-    return bandAt(ranges, used);
+    return bandAt(ranges, used + (wholeTurn ? lossAt(used) : 0));
   });
 
   // A leg travelled by an action that is not to be shown is left out, as

@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.4.0 (unreleased)
+
+Closed doors.
+
+- A route can go up to a closed door. Drag through a door you could open and the token walks to the space before it, and you are asked whether to open it and carry on or stop there. Open it and the token goes on to where you dropped it, by any waypoints you placed on the way; a second door further on asks again. Before, a closed door was a wall like any other: the route went round it if there was a way, however long, or stopped.
+- Only a door you could open by clicking it is asked about: shut, not locked, yours to open, and for a player, in sight. Locked doors are walls, and so are secret doors, to the GM as well. A wall a player has not seen yet never decides whether they are asked. An open way round that is a couple of spaces longer is still taken first. The range is unchanged: beyond a closed door is out of reach until it is open.
+- In combat in Pathfinder and Starfinder 2e, opening a door ends the move, because there it is an Interact action. The token stays at the door, the Stride it was making is spent whole, the Interact takes the next action, and the range, the next route's colours and the trail count what is left of the turn from the door. Outside combat the token carries on through.
+- Tokens dragged together are asked once. A rider dragged on a mount is asked by name, and the mount goes through.
+- A new per-user setting, Ask to open doors, on by default. Off, closed doors are walls again.
+
+Conditions, in Pathfinder and Starfinder 2e.
+
+- The range draws one band for each action the creature has this turn. Slowed or stunned takes bands away, the greater of the two and not their sum. Quickened adds a fourth, in blue. Immobilized, grabbed, restrained, paralyzed, petrified or unconscious leaves nothing in reach.
+- A prone creature is shown what it can Crawl, one space for each action. Before, it was shown its walking Speed.
+- A pinned range changes as conditions come and go.
+- A new world setting, Conditions change the range, on by default.
+
+Enemies in the way.
+
+- In Pathfinder and Starfinder 2e the range no longer reaches through an enemy's space, and a route goes round an enemy as it goes round a wall. With no way round, the route stops in the space in front of the enemy and the rest is shown as out of reach. Before, both went straight through, as core lets any token do.
+- An enemy is a creature of the other alliance. The dead can be passed, and so can a creature three sizes larger or smaller, and anyone by a Tiny creature. Hidden tokens, tokens a player cannot see, and tokens at another height are not in the way. A GM dragging with walls ignored ignores enemies as well.
+- A new world setting, Enemies block the way: suit the game system (on in Pathfinder and Starfinder 2e), always (any system, by token disposition), or never. It applies to scenes with a grid.
+
+Tumble Through, in Pathfinder and Starfinder 2e.
+
+- A token whose route stops in front of an enemy asks whether to Tumble Through when it gets there. Say yes and the system's own action rolls Acrobatics against the enemy's Reflex DC. On a success the token goes on through to where it was dropped. On a failure it stays where it is.
+- Every space of the enemy's space costs double, so a Large enemy costs double twice. The route through is planned at that price, and the question says what it costs to get through and out the far side.
+- In combat it is counted as the one action it is. Movement already made with the action in hand is the start of it if what is left is enough to get through; if not, the tumble starts a new action and what was left is given up. A success counts the extra the enemy's space costs against the turn. A failure spends the action whole. The question says when a new action is needed, and when one action is not enough to get through at all.
+- You are asked about one enemy at a time, and not if the token was dropped on an enemy. A door with an enemy behind it is asked about first, and then the enemy.
+- A new per-user setting, Ask to Tumble Through, on by default.
+
+Difficult terrain.
+
+- Ground a region makes harder going is counted in the range and when a route is chosen, on a grid. It was not: the range was painted as if the ground were open, so it reached further than the ruler said the token could go, and a route never went round rough ground however much cheaper that was. This is terrain set by a region, with core's Modify Movement Cost or a system's own. What D&D 5e charges for another creature's space was already counted.
+- It is priced the way the game system prices it. Where hard going is so many times the distance (core, D&D 5e), that. Where it is so much more for each space (5 ft in Pathfinder 2e, 10 ft where it is worse), that, so a diagonal that costs 10 ft costs 15 there and not 20.
+- A player's range and route take no account of terrain on ground they have not seen, as core's ruler does not.
+- A pinned range is redrawn when a region or what it does changes.
+
 ## 0.3.1
 
 - A mount keeps its movement history on its rider's turn. Foundry only keeps one for tokens that are in the combat, and with Token Mounting it is usually the rider who is in it, not the mount, though the mount is what moves. So nothing was kept: the range of a mounted character was back to full after every move, the ruler started counting again from nothing, and the turn left no trail. A mount carrying someone who is in a combat now keeps its history as a combatant does, and has it wiped when a turn starts.

@@ -40,6 +40,32 @@ export function makeStepMetric({ isSquare, diagonals }, DIAGONALS) {
   };
 }
 
+/**
+ * What a step costs, as so many times its length and so much on top, from
+ * what it was measured to cost and what it would cost if it were twice as
+ * long. The two ways games price hard going come apart there: doubled ground
+ * costs four times the length at twice the length, and ground that is 5 ft
+ * dearer is still only 5 ft dearer.
+ * @param {number} distance        How long the step was measured to be
+ * @param {number} cost            What it was measured to cost
+ * @param {() => number} twice     What it would cost at twice the length. Only asked if the step costs more or less than its length.
+ * @returns {{times: number, plus: number}} `times` is Infinity for a step that
+ *   cannot be made. A price that is neither kind is given as `times` alone.
+ */
+export function affinePrice(distance, cost, twice) {
+  if (!(distance > 0)) return { times: 1, plus: 0 };
+  if (!Number.isFinite(cost)) return { times: Infinity, plus: 0 };
+  const tiny = distance * 1e-9;
+  if (Math.abs(cost - distance) <= tiny) return { times: 1, plus: 0 };
+  const flat = { times: cost / distance, plus: 0 };
+  const doubled = twice();
+  if (!Number.isFinite(doubled)) return flat;
+  const times = (doubled - cost) / distance;
+  const plus = cost - (times * distance);
+  if (!(times > 0) || (plus < -tiny)) return flat;
+  return { times, plus: (plus > tiny) ? plus : 0 };
+}
+
 /** Minimal binary min-heap on `cost`. */
 class Heap {
   #items = [];
@@ -84,6 +110,17 @@ class Heap {
 /** How many spaces to settle between yields. */
 const YIELD_EVERY = 48;
 
+/** What a step costs on top of its length, remembered: never less than nothing. */
+function onTop(extras, edgeKey, surcharge, from, to) {
+  let plus = extras.get(edgeKey);
+  if (plus === undefined) {
+    const said = surcharge(from, to);
+    plus = (Number.isFinite(said) && (said > 0)) ? said : 0;
+    extras.set(edgeKey, plus);
+  }
+  return plus;
+}
+
 /**
  * Explore outward from `start`, yielding periodically so a caller can spread
  * a large search across frames. Each yield hands back the spaces settled so
@@ -101,15 +138,21 @@ const YIELD_EVERY = 48;
  *   Multiplier for moving between two adjacent spaces: 1 for open ground, more
  *   for difficult terrain, Infinity when a wall is in the way. Called at most
  *   once per directed pair.
+ * @param {(from: object, to: object) => number} [config.surcharge]
+ *   What the same step costs on top, in the caller's units, however long the
+ *   step is: nothing on open ground. Some games price hard going this way (5
+ *   ft more for each space, in Pathfinder 2e) where others double the step.
+ *   Only asked about a step `edge` allows, and at most once per directed pair.
  * @param {number} [config.startParity=0]
  * @returns {Generator<Map<string, {i: number, j: number, cost: number}>, Map<string, {i: number, j: number, cost: number}>>}
  *   Cheapest cost to each reachable space, keyed by "i,j".
  */
-export function* explore({ start, maxCost, unit, neighbors, step, edge, startParity = 0 }) {
+export function* explore({ start, maxCost, unit, neighbors, step, edge, surcharge = null, startParity = 0 }) {
   const reached = new Map();
   const settled = new Set();
   const best = new Map();
   const edges = new Map();
+  const extras = new Map();
   const heap = new Heap();
   const epsilon = unit * 1e-6;
 
@@ -142,8 +185,9 @@ export function* explore({ start, maxCost, unit, neighbors, step, edge, startPar
         edges.set(edgeKey, factor);
       }
       if (!Number.isFinite(factor)) continue;
+      const plus = surcharge ? onTop(extras, edgeKey, surcharge, node, next) : 0;
 
-      const cost = node.cost + (units * unit * factor);
+      const cost = node.cost + (units * unit * factor) + plus;
       if (cost > maxCost + epsilon) continue;
       const previous = best.get(nextState);
       if ((previous !== undefined) && (previous <= cost)) continue;
@@ -202,6 +246,7 @@ const TURN_SLIVER = 1e-5;
  * @param {(offset: object) => object[]} config.neighbors
  * @param {(di: number, dj: number, parity: number) => {units: number, parity: number}} config.step
  * @param {(from: object, to: object) => number} config.edge
+ * @param {(from: object, to: object) => number} [config.surcharge]   As for `explore`
  * @param {(offset: object) => number} [config.heuristic]
  *   A lower bound on the number of plain steps left to the goal. It must
  *   never overestimate, or the route found may not be the cheapest.
@@ -214,13 +259,14 @@ const TURN_SLIVER = 1e-5;
  *   no route within the limits.
  */
 export function* findRoute({
-  start, goal, unit, maxCost, maxNodes = 6000, neighbors, step, edge, heuristic = () => 0, startParity = 0,
-  direction = offsetDirection,
+  start, goal, unit, maxCost, maxNodes = 6000, neighbors, step, edge, surcharge = null, heuristic = () => 0,
+  startParity = 0, direction = offsetDirection,
 }) {
   const goalKey = `${goal.i},${goal.j}`;
   const settled = new Set();
   const best = new Map();
   const edges = new Map();
+  const extras = new Map();
   const heap = new Heap();
   const epsilon = unit * 1e-6;
   const perStep = unit * STEP_SLIVER;
@@ -263,12 +309,13 @@ export function* findRoute({
         edges.set(edgeKey, factor);
       }
       if (!Number.isFinite(factor)) continue;
+      const stepCost = (units * unit * factor) + (surcharge ? onTop(extras, edgeKey, surcharge, node, next) : 0);
 
-      const spent = node.spent + (units * unit * factor);
+      const spent = node.spent + stepCost;
       if (spent > maxCost + epsilon) continue;
       const parent = node.parent;
       const turned = !!parent && (direction(parent, node) !== direction(node, next));
-      const score = node.score + (units * unit * factor) + perStep + (turned ? perTurn : 0);
+      const score = node.score + stepCost + perStep + (turned ? perTurn : 0);
       const previous = best.get(nextState);
       if ((previous !== undefined) && (previous <= score)) continue;
       best.set(nextState, score);
@@ -323,12 +370,13 @@ export function turningPoints(cells, direction = offsetDirection) {
  * @param {number} how.unit                            Cost of one plain step
  * @param {(di: number, dj: number, parity: number) => {units: number, parity: number}} how.step
  * @param {(from: object, to: object) => number} how.edge
+ * @param {(from: object, to: object) => number} [how.surcharge]   As for `explore`
  * @param {number} [how.startParity=0]
  * @returns {{cost: number, open: number, diagonals: number}} `cost` as it
  *   stands (Infinity if a step is not allowed), `open` what the same steps
  *   would cost over open ground, and how many of them are diagonal.
  */
-export function priceCells(cells, { unit, step, edge, startParity = 0 }) {
+export function priceCells(cells, { unit, step, edge, surcharge = null, startParity = 0 }) {
   let cost = 0;
   let open = 0;
   let diagonals = 0;
@@ -343,7 +391,12 @@ export function priceCells(cells, { unit, step, edge, startParity = 0 }) {
     const priced = step(di, dj, parity);
     parity = priced.parity;
     open += priced.units * unit;
-    cost += priced.units * unit * edge(from, to);
+    const factor = edge(from, to);
+    cost += priced.units * unit * factor;
+    if (surcharge && Number.isFinite(factor)) {
+      const plus = surcharge(from, to);
+      if (Number.isFinite(plus) && (plus > 0)) cost += plus;
+    }
   }
   return { cost, open, diagonals };
 }
@@ -378,6 +431,63 @@ export function summarisePath(path, { toOffset, measured = () => true, square = 
     previous = offset;
   }
   return { cost, diagonals };
+}
+
+/**
+ * What a token has spent of its turn's movement once it stops to do something
+ * that takes an action of its own, in a system where each band of the range
+ * is one action's movement (the three Strides of Pathfinder 2e).
+ *
+ * The move it was making is over, so the band it was in is spent to its end
+ * however little of it was walked; and the action takes the next band whole.
+ * @param {number} moved      Movement spent so far this turn
+ * @param {number[]} bands    Where each band ends, nearest first
+ * @returns {number} Movement spent afterwards. Never less than `moved`.
+ */
+export function spentAfterAction(moved, bands) {
+  if (!bands.length) return moved;
+  const epsilon = 1e-6;
+  // Bands used up: every one the move got into, and one more for the action.
+  const entered = (moved > epsilon) ? bands.filter((end) => end < moved - epsilon).length + 1 : 0;
+  const used = Math.min(entered + 1, bands.length);
+  return Math.max(moved, bands[used - 1]);
+}
+
+/**
+ * Where in its turn a token stands when it goes to move through an enemy's
+ * space with an action made for that (Tumble Through, in Pathfinder 2e), in a
+ * system where each band of the range is one action's movement.
+ *
+ * The action is a move of its own, and getting through has to be done inside
+ * it. Movement already made with the action in hand can count as the start of
+ * it, if what is left of that action is enough to get through. If it is not,
+ * or if this action has already been used to go through somebody, the move so
+ * far is over where it stands, what was left of it is given up, and the next
+ * action is the one that is used.
+ * @param {number} moved      Movement spent so far this turn
+ * @param {number[]} bands    Where each band ends, nearest first
+ * @param {number} needs      What it costs to get through and out the far side
+ * @param {boolean} [again]   Has the action in hand been used to go through an enemy already?
+ * @returns {{from: number, room: number, end: number, fresh: boolean, fits: boolean}}
+ *   `from` is the movement spent when the action starts, `room` how much it
+ *   then has, `end` the movement spent when the action is over, `fresh`
+ *   whether a new action had to be started for it and `fits` whether `room`
+ *   is enough.
+ */
+export function tumbleStart(moved, bands, needs, again = false) {
+  const epsilon = 1e-6;
+  const index = bands.findIndex((end) => end > moved + epsilon);
+  // Every action's movement is used up. There is nothing to make it with.
+  if (index < 0) return { from: moved, room: 0, end: moved, fresh: false, fits: false };
+  const left = bands[index] - moved;
+  const here = { from: moved, room: left, end: bands[index], fresh: false, fits: needs <= left + epsilon };
+  // Nothing has been done with this action yet: it is the one.
+  if (!(moved > (bands[index - 1] ?? 0) + epsilon)) return here;
+  if (here.fits && !again) return here;
+  // The next action, if there is one.
+  if (index + 1 >= bands.length) return { ...here, fits: here.fits && !again };
+  const room = bands[index + 1] - bands[index];
+  return { from: bands[index], room, end: bands[index + 1], fresh: true, fits: needs <= room + epsilon };
 }
 
 /**

@@ -309,6 +309,7 @@ function buildPlan(token, live = null) {
       neighbors: navigator.neighbors,
       step: navigator.step,
       edge: navigator.edge,
+      surcharge: navigator.surcharge,
       // Under the alternating diagonal rules, carry on counting from the
       // diagonals already taken this turn and along the planned route.
       startParity: (diagonalsThisTurn(token) + (live?.diagonals ?? 0)) % 2,

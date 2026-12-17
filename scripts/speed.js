@@ -3,13 +3,14 @@
  * bands the overlay draws, in scene distance units.
  */
 
-import { HOOKS, SETTINGS } from './constants.js';
+import { MODULE_ID, FLAGS, HOOKS, SETTINGS } from './constants.js';
 import { setting } from './settings.js';
-import { log } from './logger.js';
-import { SYSTEM_PRESETS, DEFAULT_BANDS, parseBands, resolveSpeed } from './systems.js';
+import { guarded, log } from './logger.js';
+import { SYSTEM_PRESETS, DEFAULT_BANDS, parseBands, bandsForActions, resolveSpeed } from './systems.js';
 import { hudBandColors } from './theme.js';
 import { shadeOf, SHADE_COUNT } from './shapes.js';
-import { moverOf, carriesCombatant } from './mounts.js';
+import { moverOf, ridersOf, carriesCombatant } from './mounts.js';
+import { spentAfterAction, tumbleStart } from './reachability.js';
 
 /** How a system's own band colours compare with the opacity setting, in the tiles look. */
 const SYSTEM_FADE = 1.2;
@@ -83,7 +84,16 @@ export function inActiveCombat(token) {
 export function getSpeed(token, action) {
   const found = resolveSpeed(token.document.actor, action, activePreset());
   if (found) {
-    const speed = found.unit === 'spaces' ? found.value * canvas.grid.distance : found.value;
+    let speed = found.unit === 'spaces' ? found.value * canvas.grid.distance : found.value;
+    // A speed that is the ground an action covers, where core charges more
+    // than the ground for it (see `covered` in systems.js).
+    if (activePreset()?.covered?.includes(found.action)) {
+      // Core turns an action's cost multiplier into a function of the cost of
+      // the ground, so what it charges for ground that costs 1 is the multiplier.
+      const charged = guarded('action cost', () => Number(
+        CONFIG.Token.movement.actions[found.action]?.getCostFunction?.(token.document, {})?.(1)), 1);
+      if (Number.isFinite(charged) && (charged > 0)) speed *= charged;
+    }
     log.debug(`speed ${speed} for "${action}" from ${found.path}`);
     return speed;
   }
@@ -125,13 +135,171 @@ export function diagonalsThisTurn(token) {
   return count;
 }
 
-/** Movement already spent this turn, from core's recorded movement history. */
+/** The combat whose turn a token's movement belongs to: its own, or its rider's. */
+function combatOf(token) {
+  const own = token.combatant?.combat;
+  if (own?.started) return own;
+  for (const rider of ridersOf(token)) {
+    const combat = rider.combatant?.combat;
+    if (combat?.started) return combat;
+  }
+  return null;
+}
+
+/** What one token's flag says was written off in the turn now being taken, or null. */
+function noteOn(document, combat) {
+  const note = document?.getFlag?.(MODULE_ID, FLAGS.spent);
+  if (!note || (note.combat !== combat.id) || (note.round !== combat.round) || (note.turn !== combat.turn)) return null;
+  return (Number.isFinite(note.lost) && (note.lost > 0)) ? note : null;
+}
+
+/**
+ * What has been written off this turn without being walked (see
+ * endMoveForAction). It is noted on the token that moved, or on its rider if
+ * the user who was moving it may not write to the mount, so both are looked at.
+ * @returns {{lost: number, marks: {at: number, lost: number}[]}|null}
+ */
+function writeOffNote(token) {
+  const combat = combatOf(token);
+  if (!combat) return null;
+  let found = noteOn(token.document, combat);
+  for (const rider of ridersOf(token)) {
+    const other = noteOn(rider.document, combat);
+    if (other && (!found || (other.lost > found.lost))) found = other;
+  }
+  return found;
+}
+
+/** Movement written off this turn without being walked. */
+function writtenOff(token) {
+  return writeOffNote(token)?.lost ?? 0;
+}
+
+/**
+ * How much had been written off by the time a token had walked a given
+ * distance this turn: nothing up to where its first move was cut short, and
+ * from there on what that cost. A trail colours each step by this.
+ * @param {Token} token
+ * @returns {(walked: number) => number}
+ */
+function writeOffsAlong(token) {
+  const marks = (writeOffNote(token)?.marks ?? []).filter((mark) => Number.isFinite(mark?.at) && Number.isFinite(mark?.lost));
+  if (!marks.length) return () => 0;
+  return (walked) => {
+    let lost = 0;
+    for (const mark of marks) if (mark.at < walked - 1e-6) lost = Math.max(lost, mark.lost);
+    return lost;
+  };
+}
+
+/** Movement already spent this turn: what core recorded as walked, and what was written off. */
 function spentThisTurn(token) {
   let spent = 0;
   for (const waypoint of token.document.movementHistory ?? []) {
     if (Number.isFinite(waypoint.cost)) spent += waypoint.cost;
   }
-  return spent;
+  return spent + writtenOff(token);
+}
+
+/**
+ * Does doing something that takes an action end this token's move? In combat,
+ * in a system where it does (see `doorAction` in systems.js).
+ * @param {Token} token   The token that is moving (the mount, for a rider)
+ * @returns {boolean}
+ */
+export function actionEndsMove(token) {
+  return !!SYSTEM_PRESETS[game.system.id]?.doorAction && inActiveCombat(token);
+}
+
+/**
+ * A token has stopped on its way to do something that takes an action. Write
+ * off what was left of the move it was making, and a move's worth for the
+ * action, so that its range and its routes count what is left of the turn
+ * from where it now stands.
+ * @param {Token} token    The token that was moving (the mount, for a rider)
+ * @param {Token} [face]   The token the user had hold of, if it is another
+ * @returns {Promise<void>}
+ */
+export async function endMoveForAction(token, face = token) {
+  if (!combatOf(token)) return;
+  const { ranges, custom } = baseBands(token, token.document.movementAction);
+  if (custom || !ranges.length) return;
+  const moved = spentThisTurn(token);
+  await writeOff(token, face, spentAfterAction(moved, ranges.map((range) => range.distance)) - moved);
+}
+
+/**
+ * Write off some more of a token's movement this turn, without its being walked.
+ * @param {Token} token     The token whose movement it is (the mount, for a rider)
+ * @param {Token} face      The token the user had hold of, if it is another
+ * @param {number} more     How much more, in scene distance units
+ * @param {object} [also]   Anything else to keep with the note
+ * @returns {Promise<void>}
+ */
+async function writeOff(token, face, more, also = {}) {
+  const combat = combatOf(token);
+  if (!combat || !(more > 0)) return;
+  const before = writeOffNote(token);
+  const already = before?.lost ?? 0;
+  const lost = already + more;
+  // Where along the turn's walking each write-off happened, so that the
+  // trail can show the steps before it and after it for what they were.
+  const walked = spentThisTurn(token) - already;
+  const marks = [...(before?.marks ?? []), { at: walked, lost }];
+  const note = {
+    combat: combat.id,
+    round: combat.round,
+    turn: combat.turn,
+    lost,
+    marks,
+    // Always written, so that one left from an earlier turn does not stay.
+    tumbledUntil: also.tumbledUntil ?? before?.tumbledUntil ?? 0,
+  };
+  // On the token whose movement it is, if this user may write there.
+  const keeper = [token, face].find((one) => one?.document?.canUserModify(game.user, 'update'));
+  if (!keeper) return;
+  await keeper.document.setFlag(MODULE_ID, FLAGS.spent, note);
+}
+
+/**
+ * Where a token's turn stands as it goes to tumble through an enemy's space
+ * (see tumbleStart in reachability.js, and tumble.js).
+ * @param {Token} token    The token that is moving (the mount, for a rider)
+ * @param {number} needs   What it costs to get through and out the far side
+ * @returns {{counted: boolean, fits: boolean, moved?: number, again?: boolean, from?: number, room?: number, end?: number, fresh?: boolean}}
+ *   `counted` is false when nobody is counting: out of combat, or where the
+ *   bands are not one action's movement each. `again` says that the action
+ *   in hand has already been used to go through an enemy.
+ */
+export function tumbleAccount(token, needs) {
+  if (!combatOf(token)) return { counted: false, fits: true };
+  const { ranges, custom } = baseBands(token, token.document.movementAction);
+  if (custom || !ranges.length) return { counted: false, fits: true };
+  const moved = spentThisTurn(token);
+  const again = (writeOffNote(token)?.tumbledUntil ?? 0) > moved + 1e-6;
+  return { counted: true, moved, again, ...tumbleStart(moved, ranges.map((range) => range.distance), needs, again) };
+}
+
+/**
+ * A token has tried to tumble through an enemy's space. Write off what that
+ * cost it beyond what it walks.
+ *
+ * If it got through, that is whatever was left of the move it gave up to
+ * start a new action, and the extra that the enemy's space costs over open
+ * ground. If it did not, its movement ends where it stands and the action is
+ * spent whole.
+ * @param {Token} token       The token that was moving (the mount, for a rider)
+ * @param {Token} face        The token the user had hold of, if it is another
+ * @param {object} account    From tumbleAccount, as it stood before the attempt
+ * @param {object} how
+ * @param {boolean} how.success
+ * @param {number} [how.extra]   What the enemy's space costs over open ground
+ * @returns {Promise<void>}
+ */
+export async function settleTumble(token, face, account, { success, extra = 0 }) {
+  if (!account?.counted) return;
+  const more = success ? (account.from - account.moved) + extra : account.end - account.moved;
+  await writeOff(token, face, more, { tumbledUntil: account.end });
 }
 
 /**
@@ -213,10 +381,18 @@ function baseBands(token, action) {
     .sort((a, b) => a.distance - b.distance);
   if (supplied.length) return { ranges: supplied, custom: true };
 
+  // How many actions the creature has to move with, where the system counts
+  // in actions and its conditions say (see `actions` in systems.js).
+  const preset = SYSTEM_PRESETS[game.system.id];
+  const actions = setting(SETTINGS.conditions)
+    ? guarded('actions this turn', () => preset?.actions?.(token.document.actor) ?? null, null) : null;
+  // None: it cannot move. Nothing is in reach, which is not the same as not knowing its speed.
+  if (actions === 0) return { ranges: [], custom: false, halted: true };
+
   const speed = getSpeed(token, action);
   if (!(speed > 0)) return { ranges: [], custom: false };
-  const bands = parseBands(setting(SETTINGS.rangeBands))
-    ?? SYSTEM_PRESETS[game.system.id]?.bands ?? DEFAULT_BANDS;
+  const bands = bandsForActions(parseBands(setting(SETTINGS.rangeBands))
+    ?? preset?.bands ?? DEFAULT_BANDS, actions);
   return {
     ranges: bands.map((multiple, index) => ({
       distance: speed * multiple,
@@ -235,22 +411,34 @@ function baseBands(token, action) {
  * dragged and the trail of a walking token ask here.
  * @param {Token} token
  * @param {string} action
- * @returns {{ranges: MovementRange[], start: number}}
+ * @returns {{ranges: MovementRange[], start: number, lossAt: (walked: number) => number}}
  *   `ranges` are the token's whole bands, nothing taken off, and never empty:
  *   a token with no known speed gets one band without end, in the first
  *   band's colour. `start` is the movement already used this turn, which a
- *   route planned from where the token stands has to count from.
+ *   route planned from where the token stands has to count from. `lossAt`
+ *   says how much of that had been written off, not walked, by the time the
+ *   token had walked a given distance, for a trail that counts its own steps.
  */
 export function routeBands(token, action) {
   ({ token, action } = spender(token, action) ?? { token, action });
-  const { ranges } = baseBands(token, action);
+  const { ranges, halted } = baseBands(token, action);
   const counted = inActiveCombat(token) && !!setting(SETTINGS.subtractUsed);
-  if (ranges.length) return { ranges, start: counted ? spentThisTurn(token) : 0 };
+  if (ranges.length) {
+    return {
+      ranges,
+      start: counted ? spentThisTurn(token) : 0,
+      lossAt: counted ? writeOffsAlong(token) : () => 0,
+    };
+  }
   const opacity = setting(SETTINGS.rangeOpacity) ?? 0.28;
-  const look = bandLooks()[0];
+  // A creature that cannot move has every step of a route out of reach, in
+  // the colour of the furthest band. One whose speed is not known has none.
+  const looks = bandLooks();
+  const look = halted ? looks[Math.min(2, looks.length - 1)] : looks[0];
   return {
-    ranges: [{ distance: Infinity, color: look.color, alpha: Math.min(opacity * look.fade, MAX_ALPHA) }],
+    ranges: [{ distance: halted ? 0 : Infinity, color: look.color, alpha: Math.min(opacity * look.fade, MAX_ALPHA) }],
     start: 0,
+    lossAt: () => 0,
   };
 }
 

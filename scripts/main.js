@@ -19,6 +19,7 @@ import { registerFollow } from './follow.js';
 import { installMountHistory, registerMountHistory } from './history.js';
 import { registerTeleport, teleportTokens } from './teleport.js';
 import { forgetRoutes } from './pathfinding.js';
+import { barrierOn } from './barrier.js';
 import { HUD_ATTRIBUTES } from './theme.js';
 import { guarded, log } from './logger.js';
 
@@ -127,10 +128,24 @@ const refreshSoon = foundry.utils.debounce(() => {
 }, 50);
 onRangeSettingChange(refreshSoon);
 
+/** What about another token changes whether it is in the way (see barrier.js). */
+const IN_THE_WAY_FIELDS = ['x', 'y', 'elevation', 'width', 'height', 'hidden', 'disposition'];
+
 Hooks.on('updateToken', (document, changed) => {
-  if (rangeOverlay.pinned?.document !== document) return;
+  if (rangeOverlay.pinned?.document !== document) {
+    // Somebody else moved. Where enemies block the way, that changes the range.
+    if (rangeOverlay.pinned && (document.parent === canvas.scene) && barrierOn()
+      && IN_THE_WAY_FIELDS.some((field) => field in changed)) refreshSoon();
+    return;
+  }
   if (RANGE_FIELDS.some((field) => field in changed)) refreshSoon();
 });
+
+for (const hook of ['createToken', 'deleteToken']) {
+  Hooks.on(hook, (document) => {
+    if (rangeOverlay.pinned && (rangeOverlay.pinned.document !== document) && barrierOn()) refreshSoon();
+  });
+}
 
 Hooks.on('controlToken', (token, controlled) => {
   if (!controlled && (rangeOverlay.pinned === token)) rangeOverlay.release(token);
@@ -151,8 +166,20 @@ const combatChanged = () => {
 Hooks.on('updateCombat', combatChanged);
 Hooks.on('deleteCombat', combatChanged);
 
-// Walls opening or moving changes what is reachable.
-for (const hook of ['createWall', 'updateWall', 'deleteWall']) Hooks.on(hook, refreshSoon);
+// A condition gained or lost changes how many actions a creature has (see
+// `actions` in systems.js), and so how far a pinned range goes.
+for (const hook of ['createItem', 'updateItem', 'deleteItem']) {
+  Hooks.on(hook, (item) => {
+    if ((item?.type === 'condition') && (rangeOverlay.pinned?.actor === item.parent)) refreshSoon();
+  });
+}
+
+// Walls opening or moving changes what is reachable, and a region can change what ground costs.
+for (const hook of [
+  'createWall', 'updateWall', 'deleteWall',
+  'createRegion', 'updateRegion', 'deleteRegion',
+  'createRegionBehavior', 'updateRegionBehavior', 'deleteRegionBehavior',
+]) Hooks.on(hook, refreshSoon);
 
 // Pathfinding keeps what it has worked out for the length of a drag. Anything
 // that can change where a token may step throws that away: walls, other
@@ -161,6 +188,7 @@ for (const hook of [
   'createWall', 'updateWall', 'deleteWall',
   'createToken', 'updateToken', 'deleteToken',
   'createRegion', 'updateRegion', 'deleteRegion',
+  'createRegionBehavior', 'updateRegionBehavior', 'deleteRegionBehavior',
   'updateCombat', 'canvasReady', 'canvasTearDown',
 ]) Hooks.on(hook, forgetRoutes);
 

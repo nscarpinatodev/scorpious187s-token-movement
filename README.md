@@ -41,7 +41,7 @@ Foundry v13 and v14 gained real token movement: waypoints, a ruler that shows th
 | The lift, the hop, the footfall | This module |
 | The painted reachable area | This module |
 
-Because every step is priced and tested by asking the token itself, the painted area agrees with what the system will actually allow. In D&D 5e that means spaces held by enemies are left out, and terrain is costed by dnd5e's own cost function, with no D&D-specific code here. Players are only shown spaces they have seen, and a wall only blocks their overlay once they have seen it, the same rule core uses for its path preview.
+Because every step is priced and tested by asking the token itself, the painted area agrees with what the system will actually allow. In D&D 5e that means spaces held by enemies are left out, and terrain is costed by dnd5e's own cost function, with no D&D-specific code here. Ground a region makes harder going, with core's Modify Movement Cost or a system's own terrain, is priced the way the system prices it: twice the distance in D&D 5e, 5 ft more for each space in Pathfinder 2e. Players are only shown spaces they have seen, and a wall only blocks their overlay once they have seen it, the same rule core uses for its path preview. Terrain is the same: it counts for a player once they have seen the ground it is on.
 
 Nothing is sent over a module socket. Each client already animates every move, so each plays its own hop and its own footsteps.
 
@@ -104,7 +104,7 @@ Foundry has a hook for pathfinding but no pathfinder: left alone, a drag is a st
 - If it gets there but crosses something that costs extra, such as difficult terrain or, in D&D 5e, the space of a creature you can squeeze past, a cheaper route is taken when there is one. So the cost on the ruler is always the cost the range overlay shows for that space. Place a waypoint of your own on the way to go through anyway.
 - The token walks the spaces the route shows. Core draws and prices a leg as the staircase of spaces under it but slides the token along the straight line between its ends; here every turn of the staircase is a waypoint, so the token goes from space to space as drawn.
 - "In the way" means whatever your game system says blocks a step, so in D&D 5e the route goes round enemies as well as walls.
-- A player's route is only bent by walls they have seen, the same rule core applies to its own preview.
+- A player's route is only bent by walls they have seen, the same rule core applies to its own preview. Difficult terrain they have not seen does not bend it either.
 - If there is no way round within reach, you get core's answer: the route stops at the obstacle.
 - The route is worked out on the spot, in about a millisecond once a drag is under way, so the route and the range keep up with the pointer as it crosses each space. Nothing waits on a search.
 - Waypoints you place yourself are kept; each leg between them is routed on its own.
@@ -114,6 +114,109 @@ The search can be switched off per user with **Find a way round**, which you wil
 ![The route bending round the end of a wall, 55 ft in all](docs/screenshots/09-pathfinding.jpg)
 
 On video: [dragging behind a wall and walking the route](docs/media/pathfinding.mp4). And [a three-action move in Pathfinder 2e](docs/media/pf2e-three-actions.mp4): 90 ft, three Strides, round a wall. The wall line is drawn onto the video; walls are not visible on the token layer in play.
+
+## Closed doors
+
+To Foundry a closed door is a wall: a drag stops at it, and a pathfinder goes round. But it is the one wall you can do something about, so a route is allowed to go up to a door you could open, and you are asked about it when your token gets there.
+
+- Drag through a closed door and the route goes as far as the space before it. The rest is shown as out of reach, as core shows it. The token walks there and you are asked: **Open and carry on**, or **Stop here**.
+- Open it and the token goes on to where you dropped it, by way of any waypoints you placed past the door. Another closed door further on asks again when the token gets to it.
+- Only a door you could open by clicking it is asked about: an ordinary door, shut and not locked, that you have permission to open and, as a player, can see. A locked door is a wall. So is a secret door, to everyone, the GM included, so that nothing a player is watching gives one away. A wall a player has not seen yet never decides whether they are asked, so being asked, or not, says nothing about what is behind the door.
+- An open way round that is only a couple of spaces longer is taken first, so you are not asked about a door for nothing.
+- The range does not change. Beyond a closed door is out of reach until the door is open.
+- Tokens dragged together are asked once between them. A mounted rider is asked by name, and it is the mount that goes through.
+- It works with or without a grid.
+- It is a question for whoever is dragging. Nobody else's camera moves and nobody else is asked.
+
+![A token stopped before a closed door, and the question under it: open and carry on, or stop here](docs/screenshots/19-door-prompt.jpg)
+
+**In combat in Pathfinder and Starfinder 2e, opening a door ends the move.** There it is an Interact action, and a Stride does not carry on past it. So the question is only whether to open the door, and when you do:
+
+- the token stays where it is, at the door;
+- the Stride it was making is over, however little of it was walked, and the Interact takes the next action;
+- the range, the colours of the next route and the trail all count what is left of the turn from the door.
+
+A character with a Speed of 25 ft who walks 10 ft to a door and opens it has spent a Stride and an Interact. What is drawn from the door is one Stride of 25 ft, in the third action's colour. Opening a door you are already standing at costs only the Interact. The next turn starts afresh. Outside combat, and in every other system, the token carries on through.
+
+![Pathfinder 2e in combat: the question says opening the door is an Interact action and ends the move](docs/screenshots/20-door-action.jpg)
+
+![After the door: the trail up to it in the first action's colour, and one Stride left from the door in the third's](docs/screenshots/21-door-range.jpg)
+
+Switch the question off per user with **Ask to open doors**, and a closed door is a wall again.
+
+## Conditions, in Pathfinder and Starfinder 2e
+
+The three bands are the three actions of a turn, so a creature that does not have three actions is not shown three bands.
+
+| The creature is | What is drawn |
+| --- | --- |
+| slowed 1, or stunned 1 | two bands |
+| slowed 2, or stunned 2 | one band |
+| slowed and stunned | whichever takes more. Stunned overrides slowed; they are not added |
+| quickened | a fourth band, in blue |
+| immobilized, grabbed, restrained, paralyzed, petrified or unconscious | nothing. It is going nowhere |
+| prone | what it can Crawl: one space for each action |
+
+- A pinned range changes as a condition is put on or taken off.
+- Prone is the system's doing as much as the module's: it changes the token's movement action to Crawl, and the module reads the Crawl the system worked out for that creature in place of its Speed.
+- A quickened creature's extra action cannot always be spent on a Stride. That depends on what made it quickened, which the module does not know, so the fourth band is drawn and the rule is left to the table.
+- Conditions that change Speed itself, a penalty from being encumbered for one, were always counted, because the system has already taken them off the Speed the module reads.
+- The world setting **Conditions change the range** turns all of this off, and three bands are drawn whatever the creature's state.
+
+![A prone, quickened character: one space for each of four actions, the fourth in blue](docs/screenshots/22-conditions.jpg)
+
+## Enemies in the way
+
+Foundry lets a token walk through any other token. Pathfinder and Starfinder 2e do not let a creature move through an enemy's space, so there the module plans round them:
+
+- **The range does not reach through an enemy.** A space behind one is coloured by what it costs to walk round to it, and left out if there is no way round.
+- **A route goes round an enemy** when it is dragged through one, by the shortest way there is, as it goes round a wall.
+- **With no way round, the route stops in the space in front of the enemy.** The rest is shown as out of reach, and the token walks as far as it can. In Pathfinder and Starfinder 2e you are then asked whether to Tumble Through: see below.
+
+Who is in the way:
+
+- An enemy is a creature of the other alliance, by the system's own reckoning: the party against the opposition. A creature with no alliance is nobody's enemy. Allies never block.
+- The dead do not block. Neither does a creature three sizes larger or smaller, and a Tiny creature may go through anyone's space.
+- A token the GM has hidden does not block, and for a player neither does one they cannot see. A route never bends round something the player has not found.
+- Only tokens at the same height: an enemy flying overhead is not in the way of one on the ground.
+- A GM dragging with walls ignored (hold Ctrl) ignores enemies too.
+
+It is planning, not policing: it shapes the range and the route of a drag, and a GM who means to go through still can. And it is about what a move may pass *through*. The module does not check where a move ends, so ending in an ally's space is still up to the table.
+
+The world setting **Enemies block the way** has three choices. **Suit the game system** has it on in Pathfinder and Starfinder 2e and off elsewhere. **Always** turns it on in any system, going by token disposition, friendly against hostile, where the system has no word of its own for an enemy. **Never** turns it off. D&D 5e stops a move at an enemy itself, with its Movement Automation setting, and needs nothing from this. It does not apply on scenes with no grid.
+
+![A route bent round an enemy standing in the straight line](docs/screenshots/23-enemy-round.jpg)
+
+![An enemy in a doorway with no way round: the route stops in front of it and the rest is out of reach](docs/screenshots/24-enemy-stop.jpg)
+
+## Tumble Through, in Pathfinder and Starfinder 2e
+
+An enemy in the only way through is not the end of it in these games: a creature can Tumble Through. So when a route stops in front of an enemy and the token gets there, you are asked, as you are at a door: **Tumble Through**, or **Stop here**.
+
+- Say yes and the check is rolled: Acrobatics against the enemy's Reflex DC. It is the system's own Tumble Through action that rolls it, so the modifiers, the roll dialog, the chat card and whether the DC is shown are all as your table has them.
+- **On a success the token goes on through**, to where you dropped it, by any waypoints you placed on the way.
+- **On a failure it stays where it is.** Its movement ends there.
+- **Every space of the enemy's space costs double.** It is difficult terrain. A Medium enemy is one space, 10 ft where it would have been 5. A Large one is two spaces across, so it costs double twice, 20 ft, and with the step out the far side that is a whole Stride of 25. The route through is planned at that price, so it takes the cheapest way through there is: past a Huge enemy that can be across one corner.
+- The question says what it will cost to get through and out the far side.
+- Nothing is rolled without being asked. You are asked about one enemy at a time, because one action goes through one enemy, and not at all if you dropped the token *on* an enemy: a move may not end in an enemy's space.
+- A door and an enemy behind it are asked about in turn.
+- It is a question for whoever is dragging. Nobody else is asked and nobody's camera moves.
+
+![The question in combat, in front of a Large enemy: what getting through costs, and that it will take a new action](docs/screenshots/25-tumble-prompt.jpg)
+
+**In combat it is counted as the action it is.** Tumble Through is one action: a Stride, with the way through an enemy somewhere in it.
+
+- If the action you are moving with has enough movement left to get through and out, the tumble is part of it. A character with a Speed of 25 ft who has walked 10 ft has 15 left, which is what a Medium enemy needs.
+- If it has not, what you have walked so far was a Stride, the tumble starts a new action from in front of the enemy, and what was left of the Stride is given up. The question says so before you roll. The same goes if this action has already taken you through one enemy.
+- On a success, the extra that the enemy's space costs is counted against your turn. Core records the move at what open ground costs, so its own ruler will show less than the module has counted; the range and the colours of the next route are right.
+- On a failure the action is spent whole, whatever was left of it.
+- If one action is not enough to get all the way through, by the rules it fails whatever is rolled. The question says that too, and the button becomes **Try anyway**. Whether to allow it is the table's call.
+
+The same character walks 10 ft to a Large enemy and tumbles through it: a Stride for the 10 ft, and a Tumble Through that takes a whole action. One action is left, and what is drawn from the far side is one Stride, in the third action's colour.
+
+![After tumbling through: the trail up to the enemy in the first action's colour, and one Stride left on the far side in the third's](docs/screenshots/26-tumble-through.jpg)
+
+Outside combat nobody is counting, and the token simply goes through or does not. Switch the question off per user with **Ask to Tumble Through**, and the route just stops in front of the enemy.
 
 ## Without a grid
 
@@ -202,7 +305,7 @@ The range overlay needs to know how fast a token is. Out of the box:
 | System | Reads | Bands |
 | --- | --- | --- |
 | D&D 5e (`dnd5e`) | `system.attributes.movement.speeds.{action}` | move, dash |
-| Pathfinder 2e (`pf2e`), Starfinder 2e (`sf2e`) | `system.movement.speeds.{action}` | 1, 2, 3 Strides |
+| Pathfinder 2e (`pf2e`), Starfinder 2e (`sf2e`) | `system.movement.speeds.{action}` | 1, 2, 3 Strides, or as many as the creature has actions |
 | Pathfinder 1e (`pf1`), 3.5e (`D35E`) | `system.attributes.speed.{action}.total` | move, dash |
 | Starfinder 1e (`sfrpg`) | `system.attributes.speed.{action}.value` | move, dash |
 | Level Up A5E (`a5e`) | `system.attributes.movement.{action}.distance` | move, dash |
@@ -248,9 +351,9 @@ In combat, the range shrinks by what the token has already moved this turn, usin
 
 ## Settings
 
-Per user: find a way round (pathfinding) on or off, animation style (hop, glide, or Foundry default), lift height and zoom, step sounds on or off, their volume (they play on Foundry's Interface audio channel), which footsteps you hear (matched to each token, one armor class for everyone, or the original tap) and whether big creatures sound big, whether to show reachable spaces, range style (tiles or flat), range while dragging (suit the game system, follow the pointer, or stay where the token was picked up), animate the range, light up the route, colour scheme, band colours and opacity.
+Per user: find a way round (pathfinding) on or off, ask to open doors, ask to Tumble Through, animation style (hop, glide, or Foundry default), lift height and zoom, step sounds on or off, their volume (they play on Foundry's Interface audio channel), which footsteps you hear (matched to each token, one armor class for everyone, or the original tap) and whether big creatures sound big, whether to show reachable spaces, range style (tiles or flat), range while dragging (suit the game system, follow the pointer, or stay where the token was picked up), animate the range, light up the route, colour scheme, band colours and opacity.
 
-Per world: walk speed (how fast tokens travel, in spaces per second; Foundry's own is 6), power armor walk speed, custom step sound, your own recordings for power armor steps, speed data path and unit, fallback speed, range bands (for example `1, 2, 3`), subtract movement already used, only show in combat, and the largest range to draw.
+Per world: walk speed (how fast tokens travel, in spaces per second; Foundry's own is 6), power armor walk speed, custom step sound, your own recordings for power armor steps, speed data path and unit, fallback speed, range bands (for example `1, 2, 3`), conditions change the range, enemies block the way, subtract movement already used, only show in combat, and the largest range to draw.
 
 ![Settings: walk speed, step sounds and their volume](docs/screenshots/04-settings-animation.jpg)
 

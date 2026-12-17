@@ -151,6 +151,10 @@ export function registerSettings() {
 
   // ---- Pathfinding (per user: it changes how your own drags are planned)
   register(SETTINGS.pathfinding, { scope: 'client', type: Boolean, default: true });
+  // Doors (per user: it is a question put to the person moving the token)
+  register(SETTINGS.doorPrompt, { scope: 'client', type: Boolean, default: true });
+  // Enemies in the only way through (per user, for the same reason)
+  register(SETTINGS.tumblePrompt, { scope: 'client', type: Boolean, default: true });
 
   // ---- Range overlay: appearance (per user)
   register(SETTINGS.rangeOverlay, {
@@ -239,6 +243,22 @@ export function registerSettings() {
   });
   register(SETTINGS.subtractUsed, {
     scope: 'world', type: Boolean, default: true, onChange: rangeChanged,
+  });
+  // What a creature is suffering from changes how many bands it gets.
+  register(SETTINGS.conditions, {
+    scope: 'world', type: Boolean, default: true, onChange: rangeChanged,
+  });
+  // Enemies in the way (barrier.js).
+  register(SETTINGS.enemyBarrier, {
+    scope: 'world',
+    type: String,
+    default: 'auto',
+    choices: {
+      auto: L('enemyBarrier.Auto'),
+      on: L('enemyBarrier.On'),
+      off: L('enemyBarrier.Off'),
+    },
+    onChange: rangeChanged,
   });
   register(SETTINGS.combatOnly, {
     scope: 'world', type: Boolean, default: false, onChange: rangeChanged,

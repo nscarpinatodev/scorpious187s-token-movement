@@ -15,6 +15,7 @@ import {
 } from './animation.js';
 import { rangeOverlay } from './overlay.js';
 import { walkSpeedOf } from './armor.js';
+import { stopsAtDrop, seeToStops } from './stops.js';
 import { routeAround } from './pathfinding.js';
 import { advanceTrail } from './trail.js';
 
@@ -125,6 +126,20 @@ export function installTokenMixin() {
     _initializeDragLeft(event) {
       super._initializeDragLeft(event);
       guarded('range overlay', () => rangeOverlay.onDragStart(draggedToken(this, event)));
+    }
+
+    /**
+     * A drag is dropped. A token whose route stops at a door the user could
+     * open, or at an enemy it could tumble through, is seen there and asked
+     * about it (see stops.js). What the drag planned has to be read before
+     * core commits it.
+     * @override
+     */
+    _onDragLeftDrop(event) {
+      const waiting = guarded('stops at drop', () => stopsAtDrop(event?.interactionData?.contexts, this), []);
+      const result = super._onDragLeftDrop(event);
+      if (waiting.length && event?.interactionData?.dropped) guarded('prompt on the way', () => seeToStops(waiting));
+      return result;
     }
 
     /** @override */

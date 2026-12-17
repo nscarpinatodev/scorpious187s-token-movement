@@ -80,6 +80,17 @@
         "Name": "Subtract movement already used",
         "Hint": "In combat, shrink the range by what the token has already moved this turn, using Foundry's movement history."
       },
+      "conditions": {
+        "Name": "Conditions change the range",
+        "Hint": "In Pathfinder and Starfinder 2e, draw one band for each action the creature has this turn: fewer when slowed or stunned, a fourth when quickened, and none when it is immobilized, grabbed, restrained, paralyzed, petrified or unconscious. A prone creature gets what it can Crawl. Untick to always draw three."
+      },
+      "enemyBarrier": {
+        "Name": "Enemies block the way",
+        "Hint": "The range does not reach through an enemy's space, and a route goes round an enemy or stops in front of it. Suit the game system turns this on in Pathfinder and Starfinder 2e, where enemies are creatures of the other alliance and a creature three sizes larger or smaller can be passed. Elsewhere, Always goes by token disposition: friendly against hostile. D&D 5e does this itself, with its own Movement Automation setting, and needs nothing here. Not on scenes with no grid.",
+        "Auto": "Suit the game system",
+        "On": "Always",
+        "Off": "Never"
+      },
       "combatOnly": {
         "Name": "Only show range in combat",
         "Hint": "Hide the reachable spaces for tokens that are not in an active combat."
@@ -110,6 +121,14 @@
       "walkSpeed": {
         "Name": "Walk speed",
         "Hint": "How fast tokens travel across the map, in grid spaces per second, for everyone. Foundry's own speed is 6. Each movement action keeps its usual pace relative to this, so swimming and crawling stay at half speed. This is how the move is animated, not how far a token can go."
+      },
+      "doorPrompt": {
+        "Name": "Ask to open doors",
+        "Hint": "When the route you drag goes through a closed door that you could open, your token walks up to it and you are asked whether to open it and carry on. In combat in Pathfinder and Starfinder 2e, where opening a door is an Interact action, the move ends at the door and the range counts what is left of the turn from there. Untick and a closed door is a wall again, to be gone round. Locked and secret doors are always walls."
+      },
+      "tumblePrompt": {
+        "Name": "Ask to Tumble Through",
+        "Hint": "In Pathfinder and Starfinder 2e, when the route you drag is stopped by an enemy with no way round, your token walks up to it and you are asked whether to Tumble Through. Say yes and the Acrobatics check is rolled against its Reflex DC. On a success the token goes on through, and every space of the enemy's space costs double. On a failure it stays where it is and the action is spent. Untick and the route just stops in front of the enemy."
       },
       "powerWalkSpeed": {
         "Name": "Power armor walk speed",
@@ -160,6 +179,37 @@
         "wings": "Wingbeats",
         "none": "Silent"
       }
+    },
+    "Door": {
+      "Title": "Closed door",
+      "One": "A closed door is in the way. Open it and carry on?",
+      "Several": "Closed doors are in the way. Open them and carry on?",
+      "OneAction": "A closed door is in the way. Open it?",
+      "SeveralAction": "Closed doors are in the way. Open them?",
+      "ActionNote": "Opening a door is an Interact action. This move ends here, and what is left of the turn is counted from the door.",
+      "Open": "Open and carry on",
+      "Stop": "Stop here",
+      "OpenAction": "Open the door",
+      "StopAction": "Leave it shut"
+    },
+    "Tumble": {
+      "Title": "Tumble Through",
+      "Question": "An enemy is in the way. Tumble Through its space?",
+      "Check": "An Acrobatics check against its Reflex DC.",
+      "Cost": "Its space is difficult terrain: {cost} {units} to get through it and out the far side.",
+      "Fresh": "That is more than is left of this Stride, so it would be a new action, and what is left of the Stride is given up.",
+      "Again": "This action has already been used to go through an enemy, so it would be a new one, and what is left of this one is given up.",
+      "NoFit": "That is more than one action's movement, {room} {units}. By the rules it fails whatever is rolled.",
+      "NoneLeft": "There is no movement left this turn to make it with. By the rules it fails whatever is rolled.",
+      "Roll": "Tumble Through",
+      "Try": "Try anyway",
+      "Stop": "Stop here",
+      "NoWayOut": "There is nowhere to come out on the far side of that enemy, so there is no tumbling through it.",
+      "NoRoll": "Tumble Through could not be rolled from here. Roll it yourself, and move the token if it gets through.",
+      "OutcomeTitle": "Tumble Through",
+      "Outcome": "The check was rolled, but its result could not be read. Did it succeed?",
+      "Succeeded": "It succeeded",
+      "Failed": "It failed"
     },
     "Keybindings": {
       "toggleRange": {
