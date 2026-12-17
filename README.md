@@ -281,6 +281,12 @@ With Token Mounting 0.5.0, which drags the rider as its own token, the range sho
 
 On video, a rider and then two riders on a horse: [mounted-movement.mp4](docs/media/mounted-movement.mp4).
 
+## With Phil's PF2e Action Colours
+
+Use one or the other. [Phil's PF2e Action Colours](https://github.com/PhilsModules/phils-pf2e-action-colours) draws movement ranges by action, plans routes and asks about closed doors, and so does this module. They are not made to work together.
+
+When both are active in a world, a GM is warned as the world loads. The warning stays until it is dismissed and comes back at the next load, until one of the two is disabled in Manage Modules. Players are not shown it.
+
 ## Requirements
 
 - Foundry VTT v14

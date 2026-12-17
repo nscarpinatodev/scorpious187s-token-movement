@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1 (unreleased)
+
+- A GM is warned when Phil's PF2e Action Colours is active in the same world. Both modules draw movement ranges, plan routes and ask about closed doors, and they are not made to work together, so use one or the other. The warning is shown when the world loads and stays until it is dismissed; players get a line in the console and nothing on screen. The conflict is declared in the module's manifest as well.
+
 ## 0.4.0
 
 Closed doors.

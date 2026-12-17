@@ -231,6 +231,10 @@
       "TeleportLocked": "The selected tokens are locked, so they were not teleported.",
       "NoSpeed": "Token Movement could not find a speed for this token, so no range is drawn. Set a speed data path or a fallback speed in the module settings.",
       "Clipped": "This token's range is larger than the configured maximum and has been clipped."
+    },
+    "Conflict": {
+      "Active": "{theirs} is active alongside {ours}. {why} Disable {theirs} in Manage Modules while you use {ours}.",
+      "ActionColours": "Both draw movement ranges, plan routes and ask about closed doors, and they are not made to work together."
     }
   }
 }

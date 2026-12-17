@@ -20,6 +20,7 @@ import { installMountHistory, registerMountHistory } from './history.js';
 import { registerTeleport, teleportTokens } from './teleport.js';
 import { forgetRoutes } from './pathfinding.js';
 import { barrierOn } from './barrier.js';
+import { warnOfConflicts } from './conflicts.js';
 import { HUD_ATTRIBUTES } from './theme.js';
 import { guarded, log } from './logger.js';
 
@@ -113,6 +114,8 @@ Hooks.once('ready', () => {
     log.warn(`no speed preset for system "${game.system.id}": set a speed data path or fallback speed `
       + 'in the module settings to see movement ranges');
   }
+
+  guarded('conflicting modules', () => warnOfConflicts());
 
   log.info('Ready');
 });

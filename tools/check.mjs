@@ -54,6 +54,38 @@ check('download URL matches version', () => {
   assert(manifest.download.includes(`/v${manifest.version}/`), `download does not point at v${manifest.version}`);
 });
 
+{
+  const { CONFLICTS, activeConflicts } = await import(pathToFileURL(join(root, 'scripts/conflicts.js')));
+  const words = JSON.parse(readFileSync(join(root, 'lang/en.json'), 'utf8'));
+  const worded = (key) => key.split('.').reduce((at, part) => at?.[part], words);
+
+  check('modules that do the same job are declared in the manifest and have words', () => {
+    const declared = (manifest.relationships?.conflicts ?? []).map((entry) => entry.id).sort();
+    assert(JSON.stringify(declared) === JSON.stringify(CONFLICTS.map((conflict) => conflict.id).sort()),
+      `manifest conflicts ${JSON.stringify(declared)}`);
+    for (const entry of manifest.relationships?.conflicts ?? []) {
+      assert((entry.type === 'module') && (typeof entry.reason === 'string') && entry.reason.length, `${entry.id} has a type and a reason`);
+    }
+    const active = worded('S187MOVE.Conflict.Active');
+    assert(typeof active === 'string', 'the warning has words');
+    for (const part of ['{theirs}', '{ours}', '{why}']) assert(active.includes(part), `the warning says ${part}`);
+    for (const conflict of CONFLICTS) assert(typeof worded(conflict.why) === 'string', `${conflict.id} says why`);
+    assert(!CONFLICTS.some((conflict) => conflict.id === manifest.id), 'not itself');
+    assert(!(manifest.relationships?.requires ?? []).some((entry) => CONFLICTS.some((conflict) => conflict.id === entry.id)), 'nothing it needs');
+  });
+
+  check('a warning is for a module that is switched on, and no other', () => {
+    const world = (entries) => ({ get: (id) => entries[id] });
+    const id = CONFLICTS[0].id;
+    assert(activeConflicts(world({})).length === 0, 'not installed');
+    assert(activeConflicts(world({ [id]: { active: false, title: 'Theirs' } })).length === 0, 'installed and switched off');
+    const on = activeConflicts(world({ [id]: { active: true, title: 'Theirs' }, other: { active: true, title: 'Other' } }));
+    assert((on.length === 1) && (on[0].id === id) && (on[0].title === 'Theirs'), 'switched on, by its own title');
+    assert(activeConflicts(world({ [id]: { active: true } }))[0].title === CONFLICTS[0].name, 'a name to fall back on');
+    assert(activeConflicts(null).length === 0 && activeConflicts(undefined).length === 0, 'no modules to ask');
+  });
+}
+
 const scripts = readdirSync(join(root, 'scripts')).filter((f) => f.endsWith('.js'));
 for (const file of scripts) {
   check(`scripts/${file} parses`, () => {
