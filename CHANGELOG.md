@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.2
+
+- Logging now comes from Scorpious187's Module Library in place of this module's own copy. Movement works as before.
+- Requires Scorpious187's Module Library 0.4.0. Foundry offers to update it with this module. Without the library this module does not load.
+
 ## 0.4.1
 
 - A GM is warned when Phil's PF2e Action Colours is active in the same world. Both modules draw movement ranges, plan routes and ask about closed doors, and they are not made to work together, so use one or the other. The warning is shown when the world loads and stays until it is dismissed; players get a line in the console and nothing on screen. The conflict is declared in the module's manifest as well.
